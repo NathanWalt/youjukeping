@@ -1,10 +1,80 @@
-# Frontend Workbench (`frontend/`)
+# 有据可评前端工作台
 
-Next.js + TypeScript + Tailwind CSS interactive workbench for **有据可评**:
-- Preset ICLR 2025 dispute loader & PDF/review upload entry
-- 6-stage real-time SSE audit timeline
-- Double-column verbatim evidence highlighting & 4D experimental comparability matrix
-- Interactive Six-Dimension Ethics Guardrail Lab (fairness rerank diff, prompt-injection block alert, privacy purge button)
-- Human-in-the-loop verification action panel & AC benchmark transparency dashboard
+当前完成第 1 步：Next.js 基础工程、契约类型 API 客户端、SSE 解析、三类离线样例、导航与流程预览。PDF 上传表单、原文证据联动、可比性矩阵、伦理操作面板和人工复核界面在后续步骤实现。
 
-All API client payloads follow `contracts/types.ts` and `contracts/openapi_routes.md`.
+## 安装与启动
+
+需要 Node.js >= 20.9（当前使用 Node 22）和 npm。请在完整仓库内运行，前端会直接引用 `../contracts/types.ts`。
+
+```bash
+cd /root/Workspace/lzy/ly_test/engineering_ethics/youjukeping/frontend
+npm ci
+npm run dev
+```
+
+打开 http://localhost:3000 。如果浏览器位于另一台机器，请访问运行服务机器的地址，或将该机器的 3000 端口转发到本机；远端机器的 localhost 不是你本机的 localhost。
+
+## 运行模式
+
+默认使用真实接口 `http://127.0.0.1:8000/api/v1`。后端未启动时，显示连接失败和“离线演示预览”按钮，由用户主动切换；客户端不会将失败请求自动替换为样例。
+
+前端配置放在 **`frontend/.env.local`**，可复制本目录 `.env.example` 后修改。Next.js 从 `frontend/` 启动时，不会自动读取仓库根目录 `.env`。示例：
+
+```dotenv
+NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000/api/v1
+NEXT_PUBLIC_USE_MOCK=false
+```
+
+设为 `true` 可默认进入离线演示。修改配置后重启开发服务；生产版本需要重新构建。`NEXT_PUBLIC_*` 会进入浏览器代码，禁止放入模型密钥；`LLM_API_KEY` 只应配置在后端。
+
+跨机器访问时，API 地址需要能从**浏览器所在机器**访问；可同时转发后端 8000 端口，或配置后端的可访问地址。真实后端还需要允许前端来源的 CORS。
+
+离线案例为人工构造的 UI 样例，非真实 ICLR 2025 材料；样例无真实模型、检索和评测结果。当前客户端只提供健康检查、案例列表/详情和流式核查。上传、清理、人工复核及评测接口随对应功能步骤接入。
+
+## 手动验收
+
+1. **默认状态**：不启动后端，打开首页，等待连接检查完成。应显示“后端未连接”，案例区显示等待服务，运行按钮禁用；不应自动出现演示结论。
+2. **离线预览**：点击“离线演示预览”。顶部显示演示状态和人工构造样例说明，三个场景可切换，论文与审稿意见随之更新。
+3. **进度与结果**：点击“预览示例流程”。进度依次回放 6 步（约 3 秒），结束后出现样例结果和 `offline-demo / no-model` 标记。
+4. **取消与重试**：再次开始，立即点击“取消”。显示已取消且不返回该次结果；重新开始应正常完成。
+5. **评测视图**：切到“AC 评测与透明度”。应显示“评测看板待接入”；不请求 `/eval/summary`，不展示样本数或效果指标。
+6. **模式切换**：点击“连接真实后端”。后端未启动时回到连接失败状态，清除原有案例和结果。之后可点击“重新连接”。
+7. **布局与键盘**：分别检查 1920×1080 和窄屏；用 Tab 操作导航、案例及按钮，焦点应清晰，内容不应横向溢出。
+8. **真实接口（后端到位后）**：设置 API 地址为实际后端，确认健康状态区分 `real` 与 `fallback_stub`。读取真实案例并核查，在浏览器 Network 中检查 `POST /api/v1/audit/stream` 返回 SSE 的 progress/result 事件。上传、清理、人工复核及评测接口本步骤尚未接入。
+
+## 自动验证与生产运行
+
+```bash
+npm test
+npm run test:contracts  # 需要 Python 3 和 pydantic>=2.6
+npm run build
+npm run typecheck
+npm start
+```
+
+`npm test` 覆盖 SSE 字节分片、中文 UTF-8、CR/LF、数据帧收尾、错误、取消、HTTP 路由和请求格式、AC 字段隔离和样例不被修改。`test:contracts` 使用共享 Pydantic 模型验证三个案例和核查结果，检查原文摘录及字符位置。
+
+首次构建前可直接运行 `typecheck`；Next.js 构建也会执行类型检查。本工程不依赖构建时下载在线字体。
+
+## 目录与后续接入
+
+- `src/lib/contracts.ts`：直接导出冻结的共享类型。
+- `src/lib/api.ts`：REST/SSE 客户端及显式模式配置；统一通过 `createApiClient()` 创建实例。
+- `src/lib/sse.ts`：流式解码与事件解析，支持 AbortSignal。
+- `src/lib/mockData.ts`、`src/lib/fixtures/demo.json`：样例和输入字段白名单。
+- `src/components/Workbench.tsx`：基础导航、连接状态、案例材料及流程预览。
+
+接口路径以 `../contracts/openapi_routes.md` 为准；核查进度与结果类型直接引用共享契约。AC 参考意见不进入案例核查请求。后端和真实引擎尚未合入时，不能将离线演示用于报告系统效果。
+
+## 分步交付范围
+
+1. 工程、基础工作台、连接状态、案例预览、SSE 与基本流程回放。
+2. 正式输入面板、PDF 上传接口、文本编辑及伦理配置。
+3. 六阶段时间线和原文证据定位。
+4. 结构化结论、双向证据与可比性矩阵。
+5. 伦理报告展示和会话清理接口。
+6. 人工复核接口、操作与历史记录。
+7. 自动评测管线。
+8. 评测摘要接口、完整看板及交付文档。
+
+第一步中提前实现的后续代码暂存在 `tmp/deferred-step1/`，按步骤分类，恢复说明见该目录 `RESTORE.txt`。此目录已被仓库现有 `tmp/` 规则忽略，并从 TypeScript 检查中排除，不属于 Git 交付内容；后续应按功能合并片段，避免用旧快照覆盖新代码。
