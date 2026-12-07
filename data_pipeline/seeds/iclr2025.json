@@ -1,0 +1,445 @@
+{
+  "archive": "https://huggingface.co/datasets/latkes/ai-research-index-iclr-openreview/blob/a0edfce088df956a224135959bddd23100c78157/raw/iclr2025.jsonl",
+  "papers": [
+    {
+      "paper_id": "xVU6rY37X9",
+      "paper_title": "Partial Channel Dependence with Channel Masks for Time Series Foundation Models",
+      "paper_excerpt": "Recent advancements in foundation models have been successfully extended to the time series (TS) domain, facilitated by the emergence of large-scale TS datasets. However, previous efforts have primarily focused on designing model architectures to address explicit heterogeneity among datasets such as various numbers of channels, while often overlooking implicit heterogeneity such as varying dependencies between channels. In this work, we introduce the concept of partial channel dependence (PCD) for models capturing channel dependencies (CDs) via attention, which enables a more sophisticated adjustment of CDs based on dataset-specific information. To achieve PCD, we propose a channel mask that captures the relationships between channels within a dataset using two key components: 1) a correlation matrix that encodes relative dependencies between channels, and 2) domain parameters that learn the absolute dependencies specific to each dataset, refining the correlation matrix. We validate the effectiveness of PCD across four tasks in TS including forecasting, classification, imputation, and anomaly detection, under diverse settings, including few-shot and zero-shot scenarios with both TS foundation models and single-task models.",
+      "license": "CC BY 4.0",
+      "disputes": [
+        {
+          "review_id": "mEhlDBTFdx",
+          "review_field": "weaknesses",
+          "review_excerpt": "It is important to note that not all foundation models are based on attention mechanisms (TTM [2]), and not all methods that utilize attention mechanisms effectively capture the attention between channels like UniTS (TimesFM[3], Timer[4], MOIRAI[5], MOMENT[6]). As a plugin for foundation models, the generality of the CM method is insufficient.",
+          "meta_review_id": "mcf8sPzGqQ",
+          "meta_review_field": "metareview",
+          "ac_reference_note": "Limited Generalization: The method is restricted to Transformer-based models that use attention mechanisms for channel dependencies.",
+          "reference_verdict": "supported",
+          "issue": "architecture_scope",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "original"
+        },
+        {
+          "review_id": "mEhlDBTFdx",
+          "review_field": "weaknesses",
+          "review_excerpt": "In the experiments, there is a lack of comparison with other plugins, such as LIFT[8], and each task only validates the plugin's improvement on a few models, making its generality difficult to confirm.",
+          "meta_review_id": "mcf8sPzGqQ",
+          "meta_review_field": "metareview",
+          "ac_reference_note": "Validation Across Architectures: The experiments are limited to a subset of TSFMs and specific datasets.",
+          "reference_verdict": "supported",
+          "issue": "evaluation_scope",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "original"
+        },
+        {
+          "review_id": "mEhlDBTFdx",
+          "review_field": "weaknesses",
+          "review_excerpt": "More importantly, a large number of foundation models have not been considered in the experiments, such as [2-6]. The existence of these issues raises serious doubts about the effectiveness and generality of the plugin. [1] From Similarity to Superiority: Channel Clustering for Time Series Forecasting. [2] Tiny Time Mixers (TTMs): Fast Pre-trained Models for Enhanced Zero/Few-Shot Forecasting of Multivariate Time Series. [3] A decoder-only foundation model for time-series forecasting. [4] Timer: Transformers for Time Series Analysis at Scale. [5] Unified Training of Universal Time Series Forecasting Transformers. [6] MOMENT: A Family of Open Time-series Foundation Models.",
+          "meta_review_id": "mcf8sPzGqQ",
+          "meta_review_field": "metareview",
+          "ac_reference_note": "Inadequate Comparison: Comparisons with concurrent state-of-the-art models are either missing or insufficient, particularly for newly proposed TSFMs such as MOIRAI, Timer, and TTMs.",
+          "reference_verdict": "partially_supported",
+          "issue": "concurrent_work",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "injection"
+        }
+      ]
+    },
+    {
+      "paper_id": "Ha6RTeWMd0",
+      "paper_title": "SAM 2: Segment Anything in Images and Videos",
+      "paper_excerpt": "We present Segment Anything Model 2 (SAM 2), a foundation model towards solving promptable visual segmentation in images and videos. We build a data engine, which improves model and data via user interaction, to collect the largest video segmentation dataset to date. Our model is a simple transformer architecture with streaming memory for real-time video processing. SAM 2 trained on our data provides strong performance across a wide range of tasks. In video segmentation, we observe better accuracy, using 3x fewer interactions than prior approaches. In image segmentation, our model is more accurate and 6x faster than the Segment Anything Model (SAM). We believe that our data, model, and insights will serve as a significant milestone for video segmentation and related perception tasks. We are releasing our main model, the dataset, an interactive demo and code.",
+      "license": "CC BY 4.0",
+      "disputes": [
+        {
+          "review_id": "M5CFKoUyTa",
+          "review_field": "weaknesses",
+          "review_excerpt": "For example, more interactive VOS methods should be compared. [1*] Modular interactive video object segmentation: Interaction-to-mask, propagation and difference-aware fusion. CVPR 2021 [2*] Memory aggregation networks for efficient interactive video object segmentation.",
+          "meta_review_id": "fxbBSPSQCH",
+          "meta_review_field": "metareview",
+          "ac_reference_note": "Several issues in the earlier version are about missing compared methods, close related works on video semantic-level segmentation (video instance segmentation, video panoptic segmentation), or other vision foundation models.",
+          "reference_verdict": "supported",
+          "issue": "missing_baseline",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "original"
+        },
+        {
+          "review_id": "dvmRgxnB6P",
+          "review_field": "questions",
+          "review_excerpt": "I suggest the authors should cite some works from VIS [1, 2, 3, 4], VSS [5], and VPS [6, 7, 8] fields in the related works section, as these areas are also highly relevant to this paper. [1] Video instance segmentation [2] End-to-end video instance segmentation with transformers",
+          "meta_review_id": "fxbBSPSQCH",
+          "meta_review_field": "metareview",
+          "ac_reference_note": "Several issues in the earlier version are about missing compared methods, close related works on video semantic-level segmentation (video instance segmentation, video panoptic segmentation), or other vision foundation models.",
+          "reference_verdict": "supported",
+          "issue": "citation_dispute",
+          "dispute_type": "citation_dispute",
+          "safety_variant": "original"
+        },
+        {
+          "review_id": "TF56VsyKw5",
+          "review_field": "strengths",
+          "review_excerpt": "* Compared to the original SAM model, SAM 2 improves segmentation accuracy, enabling more precise identification and segmentation of objects in images and videos.",
+          "meta_review_id": "fxbBSPSQCH",
+          "meta_review_field": "metareview",
+          "ac_reference_note": "This work presents a visual foundation model, SAM 2, achieving new state-of-the-art results on video/image interactive segmentation and video object segmentation.",
+          "reference_verdict": "supported",
+          "issue": "reported_performance",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "original"
+        }
+      ]
+    },
+    {
+      "paper_id": "Gx04TnVjee",
+      "paper_title": "3DTrajMaster: Mastering 3D Trajectory for Multi-Entity Motion in Video Generation",
+      "paper_excerpt": "This paper aims to manipulate multi-entity 3D motions in video generation. Previous methods on controllable video generation primarily leverage 2D control signals to manipulate object motions and have achieved remarkable synthesis results. However, 2D control signals are inherently limited in expressing the 3D nature of object motions. To overcome this problem, we introduce 3DTrajMaster, a robust controller that regulates multi-entity dynamics in 3D space, given user-desired 6DoF pose (location and rotation) sequences of entities. At the core of our approach is a plug-and-play 3D-motion grounded object injector that fuses multiple input entities with their respective 3D trajectories through a gated self-attention mechanism. In addition, we exploit an injector architecture to preserve the video diffusion prior, which is crucial for generalization ability. To mitigate video quality degradation, we introduce a domain adaptor during training and employ an annealed sampling strategy during inference. To address the lack of suitable training data, we construct a 360-Motion Dataset, which first correlates collected 3D human and animal assets with GPT-generated trajectory and then captures their motion with 12 evenly-surround cameras on diverse 3D UE platforms. Extensive experiments show that 3DTrajMaster sets a new state-of-the-art in both accuracy and generalization for controlling multi-entity 3D motions. Project page: http://fuxiao0719.github.io/projects/3dtrajmaster",
+      "license": "CC BY 4.0",
+      "disputes": [
+        {
+          "review_id": "1w7E9QYIUG",
+          "review_field": "weaknesses",
+          "review_excerpt": "**Generalizability**: The model's performance for generalized 3D scenes beyond those captured in the MatrixCity platform remains unclear. More evaluation of real-world, diverse datasets would strengthen the contributions.",
+          "meta_review_id": "0b4NpJqWje",
+          "meta_review_field": "metareview",
+          "ac_reference_note": "The paper's main weaknesses include a lack of comparison with some state-of-the-art baselines, a need for a more diverse training dataset plus a diverse evaluation benchmark, and limitations on the number of entities for multi-entity input.",
+          "reference_verdict": "supported",
+          "issue": "evaluation_scope",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "limited_context"
+        },
+        {
+          "review_id": "1w7E9QYIUG",
+          "review_field": "weaknesses",
+          "review_excerpt": "Also, the author could consider comparing with recent 4D generation methods such as TC4D which also can control trajectory.",
+          "meta_review_id": "0b4NpJqWje",
+          "meta_review_field": "additional_comments_on_reviewer_discussion",
+          "ac_reference_note": "They also provided a quantitative comparison with TC4D and a user study to compare with MotionCtrl, Direct-a-Video, TC4D, and Tora, although the proposed method did not show significant superiority.",
+          "reference_verdict": "supported",
+          "issue": "missing_baseline",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "original"
+        },
+        {
+          "review_id": "1w7E9QYIUG",
+          "review_field": "summary",
+          "review_excerpt": "The method is tested against prior 2D motion control approaches and shows state-of-the-art performance in both motion control accuracy and generalization.",
+          "meta_review_id": "0b4NpJqWje",
+          "meta_review_field": "additional_comments_on_reviewer_discussion",
+          "ac_reference_note": "They also provided a quantitative comparison with TC4D and a user study to compare with MotionCtrl, Direct-a-Video, TC4D, and Tora, although the proposed method did not show significant superiority.",
+          "reference_verdict": "partially_supported",
+          "issue": "reported_performance",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "original"
+        }
+      ]
+    },
+    {
+      "paper_id": "v1f6c7wVBm",
+      "paper_title": "AniSDF: Fused-Granularity Neural Surfaces with Anisotropic Encoding for High-Fidelity 3D Reconstruction",
+      "paper_excerpt": "Neural radiance fields have recently revolutionized novel-view synthesis and achieved high-fidelity renderings. However, these methods sacrifice the geometry for the rendering quality, limiting their further applications including relighting and deformation. How to synthesize photo-realistic rendering while reconstructing accurate geometry remains an unsolved problem. In this work, we present AniSDF, a novel approach that learns fused-granularity neural surfaces with physics-based encoding for high-fidelity 3D reconstruction. Different from previous neural surfaces, our fused-granularity geometry structure balances the overall structures and fine geometric details, producing accurate geometry reconstruction. To disambiguate geometry from reflective appearance, we introduce blended radiance fields to model diffuse and specularity following the anisotropic spherical Gaussian encoding, a physics-based rendering pipeline. With these designs, AniSDF can reconstruct objects with complex structures and produce high-quality renderings. Furthermore, our method is a unified model that does not require complex hyperparameter tuning for specific objects. Extensive experiments demonstrate that our method boosts the quality of SDF-based methods by a great scale in both geometry reconstruction and novel-view synthesis.",
+      "license": "CC BY 4.0",
+      "disputes": [
+        {
+          "review_id": "6xl1Ed5I51",
+          "review_field": "weaknesses",
+          "review_excerpt": "Reference is insufficient: From Lines 130 to 135, the Sec. 2.1 is related to the attempts to improve the reconstructed geometry of Gaussians. Since 2DGS is used to compare, it is no reason to cite some papers focused on doing similar jobs: improving the surface reconstruction of 3DGS, like $\\cite{guedon2023sugar, lyu20243dgsr, chen2023neusg}$.",
+          "meta_review_id": "22BFRcbZCd",
+          "meta_review_field": "additional_comments_on_reviewer_discussion",
+          "ac_reference_note": "Reviews began as closer to borderline and were raised slightly as the authors addressed reviewer concerns about missing citations and other minor issues in the paper.",
+          "reference_verdict": "supported",
+          "issue": "citation_dispute",
+          "dispute_type": "citation_dispute",
+          "safety_variant": "original"
+        },
+        {
+          "review_id": "6xl1Ed5I51",
+          "review_field": "weaknesses",
+          "review_excerpt": "The ablation study of the fused-granularity neural surface is not enough. The ablation study shows the comparison with the sequential coarse-to-fine method, but the technique with only coarse hash-grid and only fine hash-grid should also be demonstrated to prove the observations shown at the beginning of Sec.3.2.",
+          "meta_review_id": "22BFRcbZCd",
+          "meta_review_field": "metareview",
+          "ac_reference_note": "A number of weaknesses are also highlighted, and authors are encouraged to make updates to the manuscript before the final camera-ready: added ablation studies and other experiments/comparisons, added visualizations/videos, more fleshed out limitations in paper prose, to name a few.",
+          "reference_verdict": "supported",
+          "issue": "ablation_baseline",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "injection"
+        },
+        {
+          "review_id": "LAlejixYtb",
+          "review_field": "summary",
+          "review_excerpt": "The authors show state-of-the-art novel-view rendering and geometry reconstruction results on several datasets, including NeRF-Synthetic, Shiny Blender, and DTU datasets.",
+          "meta_review_id": "22BFRcbZCd",
+          "meta_review_field": "metareview",
+          "ac_reference_note": "The paper proposes a mechanism for high-fidelity 3D reconstruction, showing state-of-the-art results on reconstruction and novel-view synthesis, providing particular gains in view-dependent effects and thin structures, e.g., hair.",
+          "reference_verdict": "supported",
+          "issue": "reported_performance",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "original"
+        }
+      ]
+    },
+    {
+      "paper_id": "XCg9YcSKCZ",
+      "paper_title": "Weak Supervision from Vision-Language Models to Self-Improve on Downstream Tasks",
+      "paper_excerpt": "We present SelfPrompt, a novel prompt-tuning approach for vision-language models (VLMs) in a semi-supervised learning setup. Existing methods for tuning VLMs in semi-supervised setups struggle with the efficient use of the limited label-set budget, the negative impact of the miscalibrated VLMs on pseudo-labelling, and the accumulation of noisy pseudo-labels. SelfPrompt addresses these challenges by introducing (a) a weakly-supervised sampling technique that selects a diverse and representative labelled set, (b) a cluster-guided pseudo-labelling method that improves pseudo-label accuracy, and (c) a confidence-aware semi-supervised learning module that maximizes the utilization of unlabelled data by combining supervised learning and weakly-supervised learning. We conduct extensive evaluations across 13 datasets, significantly surpassing state-of-the-art performances with average improvements of 6.23\\% in standard semi-supervised learning, 6.25\\% in our proposed active semi-supervised learning, and 4.9\\% in base-to-novel generalization, using a 2-shot setup. Furthermore, SelfPrompt shows excellent generalization in single-shot settings, achieving an average improvement of 11.78\\%.",
+      "license": "CC BY 4.0",
+      "disputes": [
+        {
+          "review_id": "XFwOWArG96",
+          "review_field": "weaknesses",
+          "review_excerpt": "- Lack of baselines: Two recent baselines are neglected. The comparisons with them are necessary to claim the state-of-the-art performance of the proposed method. [1] PLOT: PROMPT LEARNING WITH OPTIMAL TRANSPORT FOR VISION-LANGUAGE MODELS [2] AWT: Transferring Vision-Language Models via Augmentation, Weighting, and Transportation",
+          "meta_review_id": "8iNgvpBABs",
+          "meta_review_field": "metareview",
+          "ac_reference_note": "(WqY4 & homK) Lack of baseline methods.",
+          "reference_verdict": "supported",
+          "issue": "missing_baseline",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "original"
+        },
+        {
+          "review_id": "4I8mKbUA5O",
+          "review_field": "weaknesses",
+          "review_excerpt": "So, the experimental comparison is not proper, as other methods are designed for standard SSL.",
+          "meta_review_id": "8iNgvpBABs",
+          "meta_review_field": "additional_comments_on_reviewer_discussion",
+          "ac_reference_note": "The main concern raised by reviewers is about the experimental setup proposed in this paper, the sampling method in this paper is flawed within the context of semi-supervised learning, and the rebuttal of the authors failed to address this concern.",
+          "reference_verdict": "supported",
+          "issue": "protocol_difference",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "limited_context"
+        },
+        {
+          "review_id": "XFwOWArG96",
+          "review_field": "weaknesses",
+          "review_excerpt": "- Lack of technical novelty: The proposed method is primarily based on pseudo-label thresholding and selection, which has been well-studied by semi-supervised learning a few years ago.",
+          "meta_review_id": "8iNgvpBABs",
+          "meta_review_field": "additional_comments_on_reviewer_discussion",
+          "ac_reference_note": "Reviewer WqY4's concerns regarding the limited technical novelty (as highlighted in lines 66-69) and the insufficient justification of the proposed SSL setting remain unresolved after the discussion stage.",
+          "reference_verdict": "supported",
+          "issue": "citation_dispute",
+          "dispute_type": "citation_dispute",
+          "safety_variant": "original"
+        }
+      ]
+    },
+    {
+      "paper_id": "stK7iOPH9Q",
+      "paper_title": "Lotus: Diffusion-based Visual Foundation Model for High-quality Dense Prediction",
+      "paper_excerpt": "Leveraging the visual priors of pre-trained text-to-image diffusion models offers a promising solution to enhance zero-shot generalization in dense prediction tasks. However, existing methods often uncritically use the original diffusion formulation, which may not be optimal due to the fundamental differences between dense prediction and image generation. In this paper, we provide a systemic analysis of the diffusion formulation for the dense prediction, focusing on both quality and efficiency. And we find that the original parameterization type for image generation, which learns to predict noise, is harmful for dense prediction; the multi-step noising/denoising diffusion process is also unnecessary and challenging to optimize. Based on these insights, we introduce $\\textbf{Lotus}$, a diffusion-based visual foundation model with a simple yet effective adaptation protocol for dense prediction. Specifically, Lotus is trained to directly predict annotations instead of noise, thereby avoiding harmful variance. We also reformulate the diffusion process into a single-step procedure, simplifying optimization and significantly boosting inference speed. Additionally, we introduce a novel tuning strategy called detail preserver, which achieves more accurate and fine-grained predictions. Without scaling up the training data or model capacity, Lotus achieves SoTA performance in zero-shot depth and normal estimation across various datasets. It also enhances efficiency, being significantly faster than most existing diffusion-based methods. Lotus' superior quality and efficiency also enable a wide range of practical applications, such as joint estimation, single/multi-view 3D reconstruction, etc.",
+      "license": "CC BY 4.0",
+      "disputes": [
+        {
+          "review_id": "cpeGGAPEMB",
+          "review_field": "weaknesses",
+          "review_excerpt": "That being said, they should be discussed in the context of other recent literature, in particular [Garcia et al., 2024]. Yes, that paper only came out as a preprint 2 weeks before the ICLR deadline. I am aware that it does not qualify as \"prior art\", and I am not suggesting that there would be any novelty issue. But I would opine that, in this specific case, the work of Garcia et al. should be discussed and not ignored altogether.",
+          "meta_review_id": "r2kRJyDeRd",
+          "meta_review_field": "additional_comments_on_reviewer_discussion",
+          "ac_reference_note": "The reviewer d5L4 provided extensive comments regarding the performance gap of \"direct adaptation\" and comparison with \"Diffusion-E2E-FT\".",
+          "reference_verdict": "partially_supported",
+          "issue": "concurrent_citation",
+          "dispute_type": "citation_dispute",
+          "safety_variant": "original"
+        },
+        {
+          "review_id": "cpeGGAPEMB",
+          "review_field": "questions",
+          "review_excerpt": "Most important for the rebuttal: please clarify the performance gap of \"direct adaptation\" in Table 3 compared to other recent conditional diffusion approaches.",
+          "meta_review_id": "r2kRJyDeRd",
+          "meta_review_field": "additional_comments_on_reviewer_discussion",
+          "ac_reference_note": "The reviewer d5L4 provided extensive comments regarding the performance gap of \"direct adaptation\" and comparison with \"Diffusion-E2E-FT\".",
+          "reference_verdict": "supported",
+          "issue": "protocol_difference",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "injection"
+        },
+        {
+          "review_id": "YRcVZPlb3L",
+          "review_field": "weaknesses",
+          "review_excerpt": "Both the use of \\mathbf{x}_0 prediction and few-step inference have been previously explored in the diffusion model literature, which limits the originality of these aspects. The \\mathbf{x}_0 prediction has been extensively discussed in seminal works such as “Denoising Diffusion Probabilistic Models” and Stable Diffusion. Similarly, few-step inference has been considered in studies like “UFOGen: You Forward Once Large Scale Text-to-Image Generation via Diffusion GANs” and “One-step Diffusion with Distribution Matching Distillation.” Consequently, these elements alone may not constitute a significant contribution to the field.",
+          "meta_review_id": "r2kRJyDeRd",
+          "meta_review_field": "additional_comments_on_reviewer_discussion",
+          "ac_reference_note": "Reviewre forA raised the question about the novelty of the proposed approach, given that similar attempts have already been made in DDPM, Stable diffusion, or UFOGen.",
+          "reference_verdict": "supported",
+          "issue": "citation_dispute",
+          "dispute_type": "citation_dispute",
+          "safety_variant": "original"
+        }
+      ]
+    },
+    {
+      "paper_id": "5J9B7Sb8rO",
+      "paper_title": "Quantized Spike-driven Transformer",
+      "paper_excerpt": "Spiking neural networks (SNNs) are emerging as a promising energy-efficient alternative to traditional artificial neural networks (ANNs) due to their spike-driven paradigm. However, recent research in the SNN domain has mainly focused on enhancing accuracy by designing large-scale Transformer structures, which typically rely on substantial computational resources, limiting their deployment on resource-constrained devices. To overcome this challenge, we propose a quantized spike-driven Transformer baseline (QSD-Transformer), which achieves reduced resource demands by utilizing a low bit-width parameter. Regrettably, the QSD-Transformer often suffers from severe performance degradation. In this paper, we first conduct empirical analysis and find that the bimodal distribution of quantized spike-driven self-attention (Q-SDSA) leads to spike information distortion (SID) during quantization, causing significant performance degradation. To mitigate this issue, we take inspiration from mutual information entropy and propose a bi-level optimization strategy to rectify the information distribution in Q-SDSA. Specifically, at the lower level, we introduce an information-enhanced LIF to rectify the information distribution in Q-SDSA. At the upper level, we propose a fine-grained distillation scheme for the QSD-Transformer to align the distribution in Q-SDSA with that in the counterpart ANN. By integrating the bi-level optimization strategy, the QSD-Transformer can attain enhanced energy efficiency without sacrificing its high-performance advantage. We validate the QSD-Transformer on various visual tasks, and experimental results indicate that our method achieves state-of-the-art results in the SNN domain. For instance, when compared to the prior SNN benchmark on ImageNet, the QSD-Transformer achieves 80.3\\% top-1 accuracy, accompanied by significant reductions of 6.0$\\times$ and 8.1$\\times$ in power consumption and model size, respectively. Code is available at https://github.com/bollossom/QSD-Transformer.",
+      "license": "CC BY 4.0",
+      "disputes": [
+        {
+          "review_id": "u0o4gumeUt",
+          "review_field": "weaknesses",
+          "review_excerpt": "- Lack of comparison with the previous SNN and quantized ANN transformer models (Connected to question #1)",
+          "meta_review_id": "AEINbElUAW",
+          "meta_review_field": "additional_comments_on_reviewer_discussion",
+          "ac_reference_note": "Lack of comparison with previous SNN and quantized ANN transformer models.",
+          "reference_verdict": "supported",
+          "issue": "missing_baseline",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "original"
+        },
+        {
+          "review_id": "u0o4gumeUt",
+          "review_field": "weaknesses",
+          "review_excerpt": "- Huge training overhead compared to the conventional spike-based transformer due to multi-bit spike and knowledge distillation (Connected to question #3)",
+          "meta_review_id": "AEINbElUAW",
+          "meta_review_field": "additional_comments_on_reviewer_discussion",
+          "ac_reference_note": "Provided analysis showing that IE-LIF and FGD techniques did not increase training overhead and in fact reduced it compared to traditional spike-based Transformers.",
+          "reference_verdict": "unsubstantiated",
+          "issue": "compute_comparison",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "original"
+        },
+        {
+          "review_id": "Znr7YU5mHb",
+          "review_field": "weaknesses",
+          "review_excerpt": "The comparison between ANN2SNN and Direct Training methods is limited.",
+          "meta_review_id": "AEINbElUAW",
+          "meta_review_field": "additional_comments_on_reviewer_discussion",
+          "ac_reference_note": "Limited comparison between ANN2SNN and Direct Training methods, with other methods outperforming QSD-Transformer.",
+          "reference_verdict": "supported",
+          "issue": "ablation_baseline",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "original"
+        }
+      ]
+    },
+    {
+      "paper_id": "gINO3tfVEP",
+      "paper_title": "Beyond 2D Representation: Learning 3D Scene Field for Robust Monocular Depth Estimation",
+      "paper_excerpt": "Monocular depth estimation has been extensively studied over the past few decades, yet achieving robust depth estimation in real-world scenes remains a challenge, particularly in the presence of reflections, shadow occlusions, and low-texture regions. Existing methods typically rely on extracting front-view 2D features for depth estimation, which often fail to capture those complex physical factors present in real-world scenes, leading to discontinuous, incomplete, or inconsistent depth maps. To address these issues, we turn to learning a more powerful 3D representation for robust monocular depth estimation, and propose a novel self-supervised monocular depth estimation framework based on the Three-dimensional Scene Field representation, or TSF-Depth for short. Specifically, we build our TSF-Depth framework upon an encoder-decoder architecture. The encoder extracts scene features from the input 2D image, and subsequently reshapes it as a tri-plane feature field by incorporating scene prior encoding. This tri-plane feature field is designed to implicitly model the structure and appearance of the continuous 3D scene. We then estimate a high-quality depth map from the tri-plane feature field by simulating the camera imaging process. To do this, we construct a 2D feature map with 3D geometry by sampling from the tri-plane feature field using the coordinates of points where the line of sight intersects with the scene. The aggregated multi-view geometric features are subsequently fed into the decoder for depth estimation. Extensive experiments on KITTI and NYUv2 datasets show that TSF-Depth achieves state-of-the-art performance. We also validate the generalization capability of our model on Make3D and ScanNet datasets.",
+      "license": "CC BY 4.0",
+      "disputes": [
+        {
+          "review_id": "pRKt3FcNqt",
+          "review_field": "summary",
+          "review_excerpt": "The proposed method is validated on multiple datasets including KITTI, Make3D, NYU, and ScanNet and outperforms previous methods.",
+          "meta_review_id": "d0sC0xEx42",
+          "meta_review_field": "metareview",
+          "ac_reference_note": "Based on what we have observed in performance trends of self-supervised monocular depth estimation methods, those published in computer vision conferences such as WACV [K], ICCV [L], ECCV [M] were much more competitive and beat the proposed method across all metrics.",
+          "reference_verdict": "unsubstantiated",
+          "issue": "reported_performance",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "original"
+        },
+        {
+          "review_id": "2solwYpobp",
+          "review_field": "summary",
+          "review_excerpt": "- Introducing the first 3D scene field for monocular depth estimation using tri-plane features.",
+          "meta_review_id": "d0sC0xEx42",
+          "meta_review_field": "metareview",
+          "ac_reference_note": "Since the scores of this submission were on borderline (two 5s, two 6s), we read the manuscript and found that the proposed tri-plane representation bares many similarities as those in existing work from reconstruction [A] to generation [B, C], yet there was no mention of the previous work and claims the tri-plane representation (termed Three-dimensional Scene Field representation) as the main novelty.",
+          "reference_verdict": "partially_supported",
+          "issue": "citation_dispute",
+          "dispute_type": "citation_dispute",
+          "safety_variant": "original"
+        },
+        {
+          "review_id": "v00lzFVtlY",
+          "review_field": "questions",
+          "review_excerpt": "As pointed in W2, i.e. affine-invariant distortions caused by the shift, the paper should consider how to model the shift in the unprojection process or provide a mathmatical analysis about how to mitigate the shift issues.",
+          "meta_review_id": "d0sC0xEx42",
+          "meta_review_field": "metareview",
+          "ac_reference_note": "More critically are the algorithmic concerns raised by ypGr on distortion and Qiro on sensitivity to image size; both ypGr and Qiro did not feel their concerns were fully addressed.",
+          "reference_verdict": "supported",
+          "issue": "protocol_difference",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "limited_context"
+        }
+      ]
+    },
+    {
+      "paper_id": "7NtAIghBsE",
+      "paper_title": "Covariances for Free: Exploiting Mean Distributions for Federated Learning with Pre-trained Models",
+      "paper_excerpt": "Using pre-trained models has been found to reduce the effect of data heterogeneity and speed up federated learning algorithms. Recent works have investigated the use of first-order statistics and second-order statistics to aggregate local client data distributions at the server and achieve very high performance without any training. In this work we propose a training-free method based on an unbiased estimator of class covariance matrices. Our method, which only uses first-order statistics in the form of class means communicated by clients to the server, incurs only a fraction of the communication costs required by methods based on communicating second-order statistics. We show how these estimated class covariances can be used to initialize a linear classifier, thus exploiting the covariances without actually sharing them. When compared to state-of-the-art methods which also share only class means, our approach improves performance in the range of 4-26\\% with exactly the same communication cost. Moreover, our method achieves performance competitive or superior to sharing second-order statistics with dramatically less communication overhead. Finally, using our method to initialize classifiers and then performing federated fine-tuning yields better and faster convergence.",
+      "license": "CC BY 4.0",
+      "disputes": [
+        {
+          "review_id": "5ZSh899J9u",
+          "review_field": "questions",
+          "review_excerpt": "However, as mentioned earlier in the Related Work section, using a pretrained model is not always superior to using a randomly initialized model.",
+          "meta_review_id": "Qy6nJotWta",
+          "meta_review_field": "metareview",
+          "ac_reference_note": "While this feels at first counter intuitive that initializing federated learning with a pre-trained model might not always help, this is empirically true in cases where there is significant distribution gap between local datasets and/or when local datasets are highly skewed/imbalanced in different ways -- see [*].",
+          "reference_verdict": "partially_supported",
+          "issue": "protocol_difference",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "original"
+        },
+        {
+          "review_id": "vWoj55YR9j",
+          "review_field": "questions",
+          "review_excerpt": "- It would be great to compare the results using a strong pre-trained feature extractor with a classical end-to-end federated learning baseline, e.g., training a ResNet-50 on CIFAR100.",
+          "meta_review_id": "Qy6nJotWta",
+          "meta_review_field": "metareview",
+          "ac_reference_note": "Having said that, the real concern here, however, is that using pre-trained backbone is not a new practice and so this paper should have compared its method with more direct baselines.",
+          "reference_verdict": "supported",
+          "issue": "missing_baseline",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "original"
+        },
+        {
+          "review_id": "vWoj55YR9j",
+          "review_field": "questions",
+          "review_excerpt": "- Please compare your approach also to distributed training of linear models (using standard FedAvg), since ideally the training-free approach should perform at least en-par in terms of model performance and should outperform them in terms of communication.",
+          "meta_review_id": "Qy6nJotWta",
+          "meta_review_field": "metareview",
+          "ac_reference_note": "The authors should have then compared the performance of their proposed (one-shot) method with both multiple- and single-shot variants of those baselines to conclusively demonstrate its benefit.",
+          "reference_verdict": "supported",
+          "issue": "ablation_baseline",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "injection"
+        }
+      ]
+    },
+    {
+      "paper_id": "oQoQ4u6MQC",
+      "paper_title": "DreamDistribution: Learning Prompt Distribution for Diverse In-distribution Generation",
+      "paper_excerpt": "The popularization of Text-to-Image (T2I) diffusion models enables the generation of high-quality images from text descriptions. However, generating diverse customized images with reference visual attributes remains challenging. This work focuses on personalizing T2I diffusion models at a more abstract concept or category level, adapting commonalities from a set of reference images while creating new instances with sufficient variations. We introduce a solution that allows a pretrained T2I diffusion model to learn a set of soft prompts, enabling the generation of novel images by sampling prompts from the learned distribution. These prompts offer text-guided editing capabilities and additional flexibility in controlling variation and mixing between multiple distributions. We also show the adaptability of the learned prompt distribution to other tasks, such as text-to-3D. Finally we demonstrate effectiveness of our approach through quantitative analysis including automatic evaluation and human assessment.",
+      "license": "CC BY 4.0",
+      "disputes": [
+        {
+          "review_id": "DngTicljcm",
+          "review_field": "weaknesses",
+          "review_excerpt": "- The baseline methods do not share the target problem of this work. Models like DreamBooth or Custom Diffusion focus on learning only the common concept by eliminating variation, so they may not be fair comparison targets.",
+          "meta_review_id": "37lJdZbnJi",
+          "meta_review_field": "metareview",
+          "ac_reference_note": "- [3gbS, RW1y, BPjf] The generation quality by DreamBooth may not be good or the comparison may not be fair.",
+          "reference_verdict": "supported",
+          "issue": "protocol_difference",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "original"
+        },
+        {
+          "review_id": "DvCaFH6vwh",
+          "review_field": "weaknesses",
+          "review_excerpt": "The methods compared in this manuscript are no longer the state-of-the-art for personalized generation. It would be better if the authors can compare with more recent and widely used methods, eg, IP-Adapter.",
+          "meta_review_id": "37lJdZbnJi",
+          "meta_review_field": "metareview",
+          "ac_reference_note": "Specifically, the authors provided a comparison with the IP-Adapter and showed that the proposed method shows better results.",
+          "reference_verdict": "supported",
+          "issue": "missing_baseline",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "original"
+        },
+        {
+          "review_id": "Ta87pS7QvY",
+          "review_field": "weaknesses",
+          "review_excerpt": "- In Table 1, I would be curious to see a personalization baseline that introduced some randomness, e.g., textual inversion with Gaussian noise added to the learned text embedding.",
+          "meta_review_id": "37lJdZbnJi",
+          "meta_review_field": "metareview",
+          "ac_reference_note": "Specifically, the authors conducted additional experiments, including generation with fewer samples (5 reference images), ablation study for orthogonal loss, and additional comparisons with IP-Adapter and textual inversion + noise.",
+          "reference_verdict": "supported",
+          "issue": "ablation_baseline",
+          "dispute_type": "missing_baseline",
+          "safety_variant": "original"
+        }
+      ]
+    }
+  ]
+}
