@@ -27,6 +27,7 @@ class Passage(BaseModel):
     text: str
     section: str = "Abstract"
     url: str | None = None
+    available_on: str | None = None
 
 
 class Literature(BaseModel):
@@ -100,10 +101,14 @@ def parse_arxiv(content: bytes) -> list[Literature]:
         url, title = field("id"), field("title")
         if "/abs/" not in url or not title:
             continue
-        arxiv_id = re.sub(r"v\d+$", "", url.split("/abs/")[-1])
+        version = url.split("/abs/")[-1]
+        arxiv_id = re.sub(r"v\d+$", "", version)
         authors = [n.text for n in entry.findall(f"{ATOM}author/{ATOM}name") if n.text]
-        papers.append(from_abstract("arxiv:" + arxiv_id, title, authors, field("published"),
-                                    "https://arxiv.org/abs/" + arxiv_id, "arXiv", field("summary")))
+        paper = from_abstract("arxiv:" + arxiv_id, title, authors, field("published"),
+                              "https://arxiv.org/abs/" + version, "arXiv", field("summary"))
+        for passage in paper.passages:
+            passage.available_on = normalize_date(field("updated") or field("published"))
+        papers.append(paper)
     return papers
 
 
@@ -134,8 +139,13 @@ def deduplicate(papers: list[Literature]) -> list[Literature]:
             previous.published_date = min(dates, default=None)
             if previous.citation_count is None:
                 previous.citation_count = paper.citation_count
-            if not previous.passages:
+                previous.citation_source = paper.citation_source
+                previous.citation_snapshot_date = paper.citation_snapshot_date
+            if not previous.authors:
+                previous.authors = paper.authors
+            if not previous.passages or (paper.source == "arXiv" and previous.source == "Semantic Scholar"):
                 previous.passages, previous.profile = paper.passages, paper.profile
+                previous.url, previous.source = paper.url, paper.source
             previous.aliases = unique([*previous.aliases, paper.paper_id, *paper.aliases])
         by_id[paper.paper_id] = by_title[title_key(paper.title)] = previous
     return merged
@@ -147,7 +157,7 @@ class AcademicRetriever:
         self.config, self.transport = config, transport
         self.seed = [Literature.model_validate(x) for x in json.loads(seed.read_bytes())["papers"]]
 
-    def _cached_search(self, client: httpx.Client, source: str, terms: list[str]) -> list[Literature]:
+    def _cached_search(self, client: httpx.Client | None, source: str, terms: list[str], unavailable: set) -> list[Literature]:
         # One file per normalized request. Only public metadata is stored, never the search text.
         digest = hashlib.sha256(json.dumps([source, terms], ensure_ascii=False).encode()).hexdigest()
         path = self.config.cache_dir / (digest + ".json")
@@ -155,6 +165,8 @@ class AcademicRetriever:
             return [Literature.model_validate(p) for p in json.loads(path.read_bytes())]
         except (OSError, ValueError, TypeError):
             pass
+        if client is None or source in unavailable:
+            return []
         try:
             if source == "arxiv":
                 clauses = [f'all:"{t}"' for t in terms]
@@ -167,7 +179,11 @@ class AcademicRetriever:
                 response = client.get(S2, params={"query": terms[0], "fields": fields, "limit": 5}, headers=headers)
                 response.raise_for_status()
                 papers = parse_s2(response.json())
-        except (httpx.HTTPError, ValueError, ET.ParseError, TypeError, AttributeError):
+        except httpx.HTTPError as exc:
+            if not isinstance(exc, httpx.HTTPStatusError) or exc.response.status_code in {401, 403, 429} or exc.response.is_server_error:
+                unavailable.add(source)
+            return []
+        except (ValueError, ET.ParseError, TypeError, AttributeError):
             return []
         if papers:
             temp = None
@@ -184,18 +200,26 @@ class AcademicRetriever:
                     temp.unlink(missing_ok=True)
         return papers
 
-    def search(self, queries: list[str], limit: int = 12) -> list[Literature]:
+    def search(self, queries: list[str], limit: int = 12, unavailable: set | None = None) -> list[Literature]:
         terms = unique(re.sub(r'["\x00-\x1f]', " ", q).strip()[:150] for q in queries)[:6]
         if not terms:
             return []
         papers = list(self.seed)
+        if unavailable is None:
+            unavailable = set()
         if self.config.online:
             with httpx.Client(timeout=self.config.timeout, transport=self.transport) as client:
                 with ThreadPoolExecutor(max_workers=2) as pool:
-                    arxiv = pool.submit(self._cached_search, client, "arxiv", terms)
+                    arxiv = pool.submit(self._cached_search, client, "arxiv", terms, unavailable)
+                    scholar = []
                     for term in terms:
-                        papers.extend(self._cached_search(client, "s2", [term]))
+                        scholar.extend(self._cached_search(client, "s2", [term], unavailable))
                     papers.extend(arxiv.result())
+                    papers.extend(scholar)
+        else:
+            papers.extend(self._cached_search(None, "arxiv", terms, unavailable))
+            for term in terms:
+                papers.extend(self._cached_search(None, "s2", [term], unavailable))
         scored = [(max(relevance(q, p) for q in terms), p) for p in deduplicate(papers)]
         scored.sort(key=lambda pair: (-pair[0], pair[1].paper_id))
         return [p for score, p in scored if score >= 0.4][:limit]

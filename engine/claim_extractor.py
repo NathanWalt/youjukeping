@@ -47,15 +47,15 @@ TERMS = {
         "mathematical reasoning": r"math(?:ematical)? reasoning|数学推理",
         "video generation": r"video generation|视频生成",
     },
-    "datasets": {k: rf"(?<![\w-]){re.escape(k)}(?![\w-])" for k in
+    "datasets": {k: rf"(?<![A-Za-z0-9_-]){re.escape(k)}(?![A-Za-z0-9_-])" for k in
                  ("LongBench", "GSM8K", "MATH", "ImageNet", "CIFAR-10", "CIFAR-100",
                   "HotpotQA", "RULER", "WikiText-2", "MMLU", "SQuAD", "HumanEval", "COCO")},
     "metrics": {"F1": r"(?<![A-Za-z])F[- ]?1(?!\d)", "accuracy": r"\baccuracy\b|准确率",
                 "perplexity": r"perplexity|困惑度", "ROUGE-L": r"rouge[- ]?l",
                 "exact match": r"exact match|精确匹配", "BLEU": r"\bBLEU\b",
                 "pass@1": r"pass@1", "human preference": r"human preference|人类偏好"},
-    "protocols": {"training-free": r"training[- ]free|without (?:additional )?(?:re)?training|免训练|无需训练",
-                  "fine-tuning": r"\bfine[- ]tun(?:e|ed|ing)\b|微调",
+    "protocols": {"training-free": r"(?:training|fine[- ]tuning)[- ]free|without (?:any |additional )?(?:(?:re)?training|fine[- ]tuning)|免训练|无需训练|无需微调",
+                  "fine-tuning": r"(?<!without )(?<!without any )\bfine[- ]tun(?:e|ed|ing)\b(?![- ]free)|(?<!无需)微调",
                   "zero-shot": r"zero[- ]shot|零样本", "few-shot": r"few[- ]shot|少样本"},
     "methods": {"token eviction": r"token eviction|token 淘汰",
                 "reinforcement learning from human feedback": r"reinforcement learning from human feedback|\bRLHF\b|人类反馈强化学习"},
@@ -68,6 +68,7 @@ LABELS = {"tasks": "research task|task|研究任务|任务", "datasets": "datase
 SUPERIORITY = re.compile(r"outperform(s|ed)?|state[- ]of[- ]the[- ]art|surpass|superior to|"
                          r"best (?:results|performance)|全面领先|优于|超[过越]|最先进|最佳性能", re.I)
 MISSING = re.compile(r"omit|missing|overlook|fail(?:s|ed)? to compare|should (?:also )?compare|"
+                      r"compar(?:e|ing) (?:with|against|to)|should be compared|"
                       r"lack.{0,55}(?:baseline|comparison)|comparison (?:with|to)|"
                       r"未(?:与|比较|对比)|遗漏|缺少.{0,16}(?:对比|基线)|应.{0,8}比较", re.I)
 CITATION = re.compile(r"\bcit(?:e|ed|ing|ation[s]?)\b|\breferenc(?:e|ing)\b|"
@@ -84,7 +85,7 @@ def profile_from_text(text: str) -> StudyProfile:
     fields = {}
     for name, label in LABELS.items():
         values = [term for term, pattern in TERMS.get(name, {}).items() if re.search(pattern, text, re.I)]
-        for match in re.finditer(rf"(?:^|[\s。;；])(?:{label})\s*[:：]\s*([^\n.;。；]+)", text, re.I):
+        for match in re.finditer(rf"(?:^|[\s。;；])(?:{label})\s*[:：]\s*((?:[^\n.;。；]|\.(?=\d))+)", text, re.I):
             values.extend(re.split(r"\s*(?:[,，、;；]|\band\b|以及)\s*", match[1], flags=re.I))
         if name == "baselines":
             for match in re.finditer(r"(?:we compare (?:against|with)|we use as baselines?)\s+([^.;\n]+)", text, re.I):

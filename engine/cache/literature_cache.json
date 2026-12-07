@@ -51,13 +51,18 @@
         },
         {
           "section": "Section 5.3",
-          "text": "For each model, we test SnapKV with various settings: compressing KV caches in the prompt to 1024, 2048, and 4096 tokens.",
+          "text": "We choose LWM-Text-Chat-1M with 1 million context length, LongChat-7b-v1.5-32k, Mistral-7B-Instruct-v0.2, Mixtral-8x7B-Instruct-v0.1 with 32k context length as our baselines. For each model, we test SnapKV with various settings: compressing KV caches in the prompt to 1024, 2048, and 4096 tokens.",
           "url": "https://arxiv.org/html/2404.14469v1#S5.SS3"
         },
         {
           "section": "Abstract",
           "text": "To address this problem, this paper introduces SnapKV, an innovative and fine-tuning-free approach that efficiently minimizes KV cache size while still delivering comparable performance in real-world applications.",
           "url": "https://arxiv.org/html/2404.14469v1#abstract1"
+        },
+        {
+          "section": "Table 1",
+          "text": "Performance comparison of SnapKV and H2O across various LLMs on LongBench.",
+          "url": "https://arxiv.org/html/2404.14469v1#S5.T1"
         }
       ]
     },

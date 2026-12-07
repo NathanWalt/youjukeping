@@ -18,8 +18,10 @@ M = TypeVar("M", bound=BaseModel)
 
 def parse_object(content: str) -> dict:
     text = content.strip()
-    fence = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, re.I | re.S)
-    value = json.loads(fence.group(1) if fence else text)
+    fences = re.findall(r"```(?:json)?\s*(.*?)\s*```", text, re.I | re.S)
+    if len(fences) == 1:
+        text = fences[0]
+    value = json.loads(text)
     if not isinstance(value, dict):
         raise ValueError("The completion must contain one JSON object")
     return value
@@ -78,7 +80,7 @@ class StructuredClient:
                 except httpx.HTTPStatusError as exc:
                     if exc.response.status_code not in {408, 429} and exc.response.status_code < 500:
                         break
-                except (httpx.RequestError, ValueError, KeyError, IndexError, TypeError):
+                except (httpx.RequestError, httpx.InvalidURL, ValueError, KeyError, IndexError, TypeError):
                     pass
                 if attempt < self.config.retries:
                     time.sleep(0.15 * (2 ** attempt))

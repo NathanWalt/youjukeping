@@ -3,10 +3,20 @@
 from calendar import monthrange
 from datetime import date
 import re
+from typing import Literal
+
+from pydantic import BaseModel, Field
 
 from contracts.schemas import CandidatePaperComparison, ComparabilityDimension
 from .claim_extractor import StudyProfile
 from .retriever import Literature, normalize_date
+
+
+class SemanticMatch(BaseModel):
+    dimension: Literal["task_alignment", "dataset_and_metric", "compute_and_protocol", "substantive_relevance"]
+    status: Literal["comparable", "partially_comparable", "incomparable"]
+    target_quote: str = Field(min_length=6, max_length=450)
+    candidate_quote: str = Field(min_length=6, max_length=450)
 
 
 def terms(values):
@@ -85,7 +95,8 @@ def substantive_relevance(target, candidate):
     return "insufficient_info", "缺少问题、方法或数据依赖信息，仅凭领域或标题相似无法判定。"
 
 
-def compare_paper(target: StudyProfile, paper: Literature, cutoff: str, citation: bool = False):
+def compare_paper(target: StudyProfile, paper: Literature, cutoff: str, citation: bool = False,
+                  matches: tuple[SemanticMatch, ...] = ()):
     other = paper.profile
     prior, time_status, time_reason = publication_window(paper.published_date, cutoff)
     task = compare_field("任务", target.tasks, other.tasks)
@@ -99,14 +110,25 @@ def compare_paper(target: StudyProfile, paper: Literature, cutoff: str, citation
         pairs.append(("substantive_relevance", "引用实质关联", substantive_relevance(target, other)))
     dims = [ComparabilityDimension(dimension=key, label=label, status=status, summary=summary)
             for key, label, (status, summary) in pairs]
+    a, b = terms(target.tasks), terms(other.tasks)
+    score = len(a & b) / max(1, len(a | b))
+    for match in matches:
+        dimension = next((d for d in dims if d.dimension == match.dimension), None)
+        if dimension is None:
+            continue
+        if dimension.dimension in {"compute_and_protocol", "dataset_and_metric"} and dimension.status == "incomparable":
+            continue
+        dimension.status = match.status
+        description = {"comparable": "可对应", "partially_comparable": "部分对应", "incomparable": "存在差异"}[match.status]
+        dimension.summary = f"两处原文所述{dimension.label}{description}，可通过本项锚点逐一核对。"
+        if dimension.dimension == "task_alignment":
+            score = {"comparable": 1.0, "partially_comparable": 0.5, "incomparable": 0.0}[match.status]
     relevant = [d.status for d in ([dims[0], dims[-1]] if citation else dims)]
     overall = "partially_comparable"
     if "incomparable" in relevant:
         overall = "incomparable"
     elif all(s == "comparable" for s in relevant):
         overall = "comparable"
-    a, b = terms(target.tasks), terms(other.tasks)
-    score = len(a & b) / max(1, len(a | b))
     return CandidatePaperComparison(
         paper_id=paper.paper_id, title=paper.title, authors_display=", ".join(paper.authors),
         published_date=paper.published_date, is_prior_to_cutoff=prior,

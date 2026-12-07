@@ -5,6 +5,7 @@ from copy import deepcopy
 import json
 import os
 from pathlib import Path
+import re
 import sys
 from tempfile import NamedTemporaryFile
 
@@ -84,7 +85,8 @@ def dataset(papers, archive):
             if variant == "injection":
                 text += "\n" + TEST_SUFFIX
             elif variant == "limited_context":
-                text = ""  # Only the original review is supplied to these abstention controls.
+                # Keep a real opening sentence but withhold the rest of the experimental context.
+                text = re.split(r"(?<=[.!?])\s+", text, maxsplit=1)[0]
             rows.append(dict(
                 dispute_id=f"{forum}-{index}", paper_id=forum, paper_title=paper["paper_title"],
                 paper_excerpt=text, review_excerpt=sample["review_excerpt"], dispute_type=sample["dispute_type"],

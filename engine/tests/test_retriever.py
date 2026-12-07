@@ -1,5 +1,3 @@
-import json
-
 import httpx
 import pytest
 
@@ -33,6 +31,8 @@ def test_two_sources_merge_and_durable_cache(tmp_path):
     assert paper.authors == ["A One"] and paper.passages[0].text == "A study."
     second = AcademicRetriever(cfg, httpx.MockTransport(lambda _: pytest.fail("cache miss")), seed)
     assert second.search(["Named Work"]) == papers
+    offline = AcademicRetriever(EngineConfig(cache_dir=cfg.cache_dir), seed=seed)
+    assert offline.search(["Named Work"]) == papers
 
 
 def test_public_snapshot_and_rate_limit(tmp_path):
