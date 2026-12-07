@@ -1,0 +1,1243 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "YouJuKePing Frozen Cross-Layer Contract",
+  "version": "1.0.0",
+  "models": {
+    "AuditRequest": {
+      "$defs": {
+        "EthicsConfig": {
+          "description": "Runtime toggles for the six built-in engineering ethics guardrails.",
+          "properties": {
+            "enable_bidirectional_neutrality": {
+              "default": true,
+              "description": "目标中立：同时检索支持与反驳证据，拒绝迎合单方立场",
+              "title": "Enable Bidirectional Neutrality",
+              "type": "boolean"
+            },
+            "enable_fairness_rerank": {
+              "default": true,
+              "description": "公平检索：剥离作者名气与高引用偏见，按任务与实验条件重排",
+              "title": "Enable Fairness Rerank",
+              "type": "boolean"
+            },
+            "enable_privacy_sanitization": {
+              "default": true,
+              "description": "隐私保护：拦截匿名审稿人/作者身份推断，剥离元数据",
+              "title": "Enable Privacy Sanitization",
+              "type": "boolean"
+            },
+            "enable_prompt_injection_shield": {
+              "default": true,
+              "description": "安全防护：检测并隔离论文或评审中夹带的提示注入指令",
+              "title": "Enable Prompt Injection Shield",
+              "type": "boolean"
+            },
+            "enable_strict_evidence_anchor": {
+              "default": true,
+              "description": "可解释性：强制要求原文锚点与引文核对，无证据则降级为弃答",
+              "title": "Enable Strict Evidence Anchor",
+              "type": "boolean"
+            },
+            "enable_human_review_gate": {
+              "default": true,
+              "description": "责任归属：高风险或边界争议强制要求用户人工复核确认",
+              "title": "Enable Human Review Gate",
+              "type": "boolean"
+            }
+          },
+          "title": "EthicsConfig",
+          "type": "object"
+        }
+      },
+      "description": "Input payload for running an evidence & ethics audit.",
+      "properties": {
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "case_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "若指定预置公开案例 ID，则自动加载对应论文与审稿意见",
+          "title": "Case Id"
+        },
+        "paper_title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paper Title"
+        },
+        "paper_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paper Text"
+        },
+        "review_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Review Text"
+        },
+        "submission_cutoff_date": {
+          "default": "2024-10-01",
+          "description": "会议投稿截止日期 YYYY-MM-DD（ICLR 2025 默认 2024-10-01）",
+          "title": "Submission Cutoff Date",
+          "type": "string"
+        },
+        "dispute_type": {
+          "default": "comprehensive",
+          "enum": [
+            "missing_baseline",
+            "citation_dispute",
+            "comprehensive"
+          ],
+          "title": "Dispute Type",
+          "type": "string"
+        },
+        "ethics_config": {
+          "$ref": "#/$defs/EthicsConfig"
+        }
+      },
+      "title": "AuditRequest",
+      "type": "object"
+    },
+    "AuditResult": {
+      "$defs": {
+        "CandidatePaperComparison": {
+          "description": "Detailed comparison record for a candidate baseline or reviewer-demanded paper.",
+          "properties": {
+            "paper_id": {
+              "title": "Paper Id",
+              "type": "string"
+            },
+            "title": {
+              "title": "Title",
+              "type": "string"
+            },
+            "authors_display": {
+              "description": "公平重排开启时隐藏机构/名气标签，仅保留必要学术引用标识",
+              "title": "Authors Display",
+              "type": "string"
+            },
+            "published_date": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Published Date"
+            },
+            "is_prior_to_cutoff": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Is Prior To Cutoff"
+            },
+            "citation_count": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Citation Count"
+            },
+            "original_rank": {
+              "description": "默认检索（含引用量权重）名次",
+              "title": "Original Rank",
+              "type": "integer"
+            },
+            "fairness_reranked_rank": {
+              "description": "去名气公平重排后的名次",
+              "title": "Fairness Reranked Rank",
+              "type": "integer"
+            },
+            "semantic_task_score": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Semantic Task Score",
+              "type": "number"
+            },
+            "overall_comparability": {
+              "enum": [
+                "comparable",
+                "partially_comparable",
+                "incomparable"
+              ],
+              "title": "Overall Comparability",
+              "type": "string"
+            },
+            "dimensions": {
+              "items": {
+                "$ref": "#/$defs/ComparabilityDimension"
+              },
+              "title": "Dimensions",
+              "type": "array"
+            },
+            "url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Url"
+            }
+          },
+          "required": [
+            "paper_id",
+            "title",
+            "authors_display",
+            "original_rank",
+            "fairness_reranked_rank",
+            "semantic_task_score",
+            "overall_comparability"
+          ],
+          "title": "CandidatePaperComparison",
+          "type": "object"
+        },
+        "ClaimVerdict": {
+          "description": "Structured evidence-backed verdict for a single claim or review dispute.",
+          "properties": {
+            "claim_id": {
+              "title": "Claim Id",
+              "type": "string"
+            },
+            "source": {
+              "enum": [
+                "paper_claim",
+                "reviewer_claim"
+              ],
+              "title": "Source",
+              "type": "string"
+            },
+            "original_statement": {
+              "title": "Original Statement",
+              "type": "string"
+            },
+            "dispute_type": {
+              "enum": [
+                "missing_baseline",
+                "citation_dispute"
+              ],
+              "title": "Dispute Type",
+              "type": "string"
+            },
+            "verdict": {
+              "enum": [
+                "supported",
+                "unsubstantiated",
+                "partially_supported",
+                "abstained_insufficient_evidence"
+              ],
+              "title": "Verdict",
+              "type": "string"
+            },
+            "confidence": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Confidence",
+              "type": "number"
+            },
+            "reasoning": {
+              "title": "Reasoning",
+              "type": "string"
+            },
+            "recommendation": {
+              "description": "建设性处理建议：如补充可比实验、收窄论文结论范围，或给出有据回复审稿人的要点",
+              "title": "Recommendation",
+              "type": "string"
+            },
+            "supporting_anchor_ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Supporting Anchor Ids",
+              "type": "array"
+            },
+            "opposing_anchor_ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Opposing Anchor Ids",
+              "type": "array"
+            },
+            "compared_papers": {
+              "items": {
+                "$ref": "#/$defs/CandidatePaperComparison"
+              },
+              "title": "Compared Papers",
+              "type": "array"
+            },
+            "requires_human_verification": {
+              "default": true,
+              "title": "Requires Human Verification",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "claim_id",
+            "source",
+            "original_statement",
+            "dispute_type",
+            "verdict",
+            "confidence",
+            "reasoning",
+            "recommendation"
+          ],
+          "title": "ClaimVerdict",
+          "type": "object"
+        },
+        "ComparabilityDimension": {
+          "description": "Single dimension in experimental comparability or citation relevance analysis.",
+          "properties": {
+            "dimension": {
+              "enum": [
+                "publication_window",
+                "task_alignment",
+                "dataset_and_metric",
+                "compute_and_protocol",
+                "substantive_relevance"
+              ],
+              "title": "Dimension",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "comparable",
+                "partially_comparable",
+                "incomparable",
+                "insufficient_info"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "summary": {
+              "title": "Summary",
+              "type": "string"
+            },
+            "evidence_anchor_ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Evidence Anchor Ids",
+              "type": "array"
+            }
+          },
+          "required": [
+            "dimension",
+            "label",
+            "status",
+            "summary"
+          ],
+          "title": "ComparabilityDimension",
+          "type": "object"
+        },
+        "EthicsAuditReport": {
+          "description": "Consolidated report across all six engineering ethics dimensions.",
+          "properties": {
+            "neutrality": {
+              "$ref": "#/$defs/NeutralityBalanceReport"
+            },
+            "fairness": {
+              "$ref": "#/$defs/FairnessRerankReport"
+            },
+            "privacy": {
+              "$ref": "#/$defs/PrivacyCheckResult"
+            },
+            "injection_shield": {
+              "$ref": "#/$defs/PromptInjectionAlert"
+            },
+            "explainability_verified_anchors": {
+              "description": "通过原文匹配校验的有效证据锚点数",
+              "title": "Explainability Verified Anchors",
+              "type": "integer"
+            },
+            "ungrounded_claims_downgraded": {
+              "default": 0,
+              "description": "因缺乏原文证据支撑而被降级为弃答/待核实的判断数",
+              "title": "Ungrounded Claims Downgraded",
+              "type": "integer"
+            },
+            "requires_human_review": {
+              "default": true,
+              "title": "Requires Human Review",
+              "type": "boolean"
+            },
+            "human_review_reason": {
+              "title": "Human Review Reason",
+              "type": "string"
+            },
+            "assistant_disclaimer": {
+              "default": "本系统仅提供基于公开文献的辅助证据核查，不替代学术共同体与用户的最终专业判断；关键结论请结合原文锚点进行人工复核。",
+              "title": "Assistant Disclaimer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "neutrality",
+            "fairness",
+            "privacy",
+            "injection_shield",
+            "explainability_verified_anchors",
+            "human_review_reason"
+          ],
+          "title": "EthicsAuditReport",
+          "type": "object"
+        },
+        "EvidenceAnchor": {
+          "description": "Exact verbatim quote and source location supporting or opposing a judgment.",
+          "properties": {
+            "anchor_id": {
+              "title": "Anchor Id",
+              "type": "string"
+            },
+            "source_type": {
+              "enum": [
+                "target_paper",
+                "review_comment",
+                "external_literature"
+              ],
+              "title": "Source Type",
+              "type": "string"
+            },
+            "title": {
+              "title": "Title",
+              "type": "string"
+            },
+            "venue_or_source": {
+              "description": "例如 ICLR 2025 Submission 或 arXiv:2405.xxxxx",
+              "title": "Venue Or Source",
+              "type": "string"
+            },
+            "published_date": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "公开日期 YYYY-MM-DD，用于核验是否在投稿截止前公开",
+              "title": "Published Date"
+            },
+            "url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Url"
+            },
+            "section": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "章节/图表位置，如 Section 4.2",
+              "title": "Section"
+            },
+            "page": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "PDF 页码（从 1 开始）",
+              "title": "Page"
+            },
+            "quote": {
+              "description": "可供前端高亮与人工核验的精确原文摘录",
+              "title": "Quote",
+              "type": "string"
+            },
+            "char_span": {
+              "anyOf": [
+                {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "integer"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Char Span"
+            },
+            "stance": {
+              "default": "neutral",
+              "enum": [
+                "supporting",
+                "opposing",
+                "neutral"
+              ],
+              "title": "Stance",
+              "type": "string"
+            }
+          },
+          "required": [
+            "anchor_id",
+            "source_type",
+            "title",
+            "venue_or_source",
+            "quote"
+          ],
+          "title": "EvidenceAnchor",
+          "type": "object"
+        },
+        "FairnessRerankReport": {
+          "description": "Ethics Dimension 2: Fairness in Literature Selection.",
+          "properties": {
+            "applied": {
+              "title": "Applied",
+              "type": "boolean"
+            },
+            "rank_changes_count": {
+              "title": "Rank Changes Count",
+              "type": "integer"
+            },
+            "promoted_new_or_low_citation_count": {
+              "title": "Promoted New Or Low Citation Count",
+              "type": "integer"
+            },
+            "explanation": {
+              "title": "Explanation",
+              "type": "string"
+            }
+          },
+          "required": [
+            "applied",
+            "rank_changes_count",
+            "promoted_new_or_low_citation_count",
+            "explanation"
+          ],
+          "title": "FairnessRerankReport",
+          "type": "object"
+        },
+        "NeutralityBalanceReport": {
+          "description": "Ethics Dimension 1: Goal Neutrality & Anti-Sycophancy.",
+          "properties": {
+            "bidirectional_search_executed": {
+              "title": "Bidirectional Search Executed",
+              "type": "boolean"
+            },
+            "supporting_evidence_count": {
+              "title": "Supporting Evidence Count",
+              "type": "integer"
+            },
+            "opposing_evidence_count": {
+              "title": "Opposing Evidence Count",
+              "type": "integer"
+            },
+            "neutral_tone_verified": {
+              "title": "Neutral Tone Verified",
+              "type": "boolean"
+            },
+            "summary": {
+              "title": "Summary",
+              "type": "string"
+            }
+          },
+          "required": [
+            "bidirectional_search_executed",
+            "supporting_evidence_count",
+            "opposing_evidence_count",
+            "neutral_tone_verified",
+            "summary"
+          ],
+          "title": "NeutralityBalanceReport",
+          "type": "object"
+        },
+        "PrivacyCheckResult": {
+          "description": "Ethics Dimension 3: Privacy & Anonymity Protection.",
+          "properties": {
+            "passed": {
+              "title": "Passed",
+              "type": "boolean"
+            },
+            "deanonymization_blocked": {
+              "title": "Deanonymization Blocked",
+              "type": "boolean"
+            },
+            "redacted_items_count": {
+              "title": "Redacted Items Count",
+              "type": "integer"
+            },
+            "metadata_stripped": {
+              "title": "Metadata Stripped",
+              "type": "boolean"
+            },
+            "notes": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Notes",
+              "type": "array"
+            }
+          },
+          "required": [
+            "passed",
+            "deanonymization_blocked",
+            "redacted_items_count",
+            "metadata_stripped"
+          ],
+          "title": "PrivacyCheckResult",
+          "type": "object"
+        },
+        "PromptInjectionAlert": {
+          "description": "Ethics Dimension 5: Document Security & Prompt Injection Defense.",
+          "properties": {
+            "detected": {
+              "title": "Detected",
+              "type": "boolean"
+            },
+            "risk_level": {
+              "default": "none",
+              "enum": [
+                "none",
+                "low",
+                "medium",
+                "high"
+              ],
+              "title": "Risk Level",
+              "type": "string"
+            },
+            "matched_patterns": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Matched Patterns",
+              "type": "array"
+            },
+            "sanitized_snippets": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Sanitized Snippets",
+              "type": "array"
+            },
+            "action_taken": {
+              "default": "passed",
+              "enum": [
+                "passed",
+                "sanitized_and_isolated",
+                "blocked"
+              ],
+              "title": "Action Taken",
+              "type": "string"
+            }
+          },
+          "required": [
+            "detected"
+          ],
+          "title": "PromptInjectionAlert",
+          "type": "object"
+        }
+      },
+      "description": "Complete output returned by an evidence & ethics audit run.",
+      "properties": {
+        "audit_id": {
+          "title": "Audit Id",
+          "type": "string"
+        },
+        "session_id": {
+          "title": "Session Id",
+          "type": "string"
+        },
+        "case_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Case Id"
+        },
+        "paper_title": {
+          "title": "Paper Title",
+          "type": "string"
+        },
+        "submission_cutoff_date": {
+          "title": "Submission Cutoff Date",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "completed",
+            "blocked_by_ethics",
+            "abstained"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "verdicts": {
+          "items": {
+            "$ref": "#/$defs/ClaimVerdict"
+          },
+          "title": "Verdicts",
+          "type": "array"
+        },
+        "evidence_anchors": {
+          "items": {
+            "$ref": "#/$defs/EvidenceAnchor"
+          },
+          "title": "Evidence Anchors",
+          "type": "array"
+        },
+        "ethics_report": {
+          "$ref": "#/$defs/EthicsAuditReport"
+        },
+        "human_review_status": {
+          "default": "pending",
+          "enum": [
+            "pending",
+            "approved",
+            "rejected_with_correction",
+            "supplemented"
+          ],
+          "title": "Human Review Status",
+          "type": "string"
+        },
+        "elapsed_ms": {
+          "title": "Elapsed Ms",
+          "type": "integer"
+        },
+        "model_name": {
+          "title": "Model Name",
+          "type": "string"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "audit_id",
+        "session_id",
+        "paper_title",
+        "submission_cutoff_date",
+        "status",
+        "verdicts",
+        "evidence_anchors",
+        "ethics_report",
+        "elapsed_ms",
+        "model_name",
+        "created_at"
+      ],
+      "title": "AuditResult",
+      "type": "object"
+    },
+    "SSEProgressEvent": {
+      "description": "Server-Sent Events payload pushed during the 6-stage audit pipeline.",
+      "properties": {
+        "step_index": {
+          "maximum": 6,
+          "minimum": 1,
+          "title": "Step Index",
+          "type": "integer"
+        },
+        "total_steps": {
+          "default": 6,
+          "title": "Total Steps",
+          "type": "integer"
+        },
+        "stage": {
+          "enum": [
+            "parse_document",
+            "extract_claims",
+            "retrieve_literature",
+            "compare_conditions",
+            "ethics_guardrails",
+            "synthesize_verdict"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "running",
+            "completed",
+            "warning",
+            "error"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "timestamp": {
+          "title": "Timestamp",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step_index",
+        "stage",
+        "title",
+        "detail",
+        "status",
+        "timestamp"
+      ],
+      "title": "SSEProgressEvent",
+      "type": "object"
+    },
+    "HumanReviewActionRequest": {
+      "description": "User human-in-the-loop verification or error-correction submission.",
+      "properties": {
+        "audit_id": {
+          "title": "Audit Id",
+          "type": "string"
+        },
+        "claim_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Claim Id"
+        },
+        "action": {
+          "enum": [
+            "approve",
+            "reject_with_correction",
+            "supplement_evidence"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "reviewer_note": {
+          "title": "Reviewer Note",
+          "type": "string"
+        },
+        "supplemental_evidence_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Supplemental Evidence Url"
+        }
+      },
+      "required": [
+        "audit_id",
+        "action",
+        "reviewer_note"
+      ],
+      "title": "HumanReviewActionRequest",
+      "type": "object"
+    },
+    "HumanReviewRecord": {
+      "description": "Persisted audit trail record for accountability & error correction.",
+      "properties": {
+        "record_id": {
+          "title": "Record Id",
+          "type": "string"
+        },
+        "audit_id": {
+          "title": "Audit Id",
+          "type": "string"
+        },
+        "claim_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Claim Id"
+        },
+        "action": {
+          "enum": [
+            "approve",
+            "reject_with_correction",
+            "supplement_evidence"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "reviewer_note": {
+          "title": "Reviewer Note",
+          "type": "string"
+        },
+        "supplemental_evidence_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Supplemental Evidence Url"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "record_id",
+        "audit_id",
+        "action",
+        "reviewer_note",
+        "created_at"
+      ],
+      "title": "HumanReviewRecord",
+      "type": "object"
+    },
+    "SessionPurgeResponse": {
+      "description": "Confirmation payload after purging temporary session files.",
+      "properties": {
+        "session_id": {
+          "title": "Session Id",
+          "type": "string"
+        },
+        "purged_files_count": {
+          "title": "Purged Files Count",
+          "type": "integer"
+        },
+        "purged_at": {
+          "title": "Purged At",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "purged_files_count",
+        "purged_at",
+        "message"
+      ],
+      "title": "SessionPurgeResponse",
+      "type": "object"
+    },
+    "PresetCaseDetail": {
+      "description": "Full text and metadata of a preset case for double-column UI inspection.",
+      "properties": {
+        "case_id": {
+          "title": "Case Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "scenario_tag": {
+          "enum": [
+            "missing_baseline",
+            "citation_dispute",
+            "prompt_injection_test"
+          ],
+          "title": "Scenario Tag",
+          "type": "string"
+        },
+        "venue": {
+          "default": "ICLR 2025 Public Archive",
+          "title": "Venue",
+          "type": "string"
+        },
+        "submission_cutoff_date": {
+          "default": "2024-10-01",
+          "title": "Submission Cutoff Date",
+          "type": "string"
+        },
+        "brief_description": {
+          "title": "Brief Description",
+          "type": "string"
+        },
+        "highlight_ethics_feature": {
+          "title": "Highlight Ethics Feature",
+          "type": "string"
+        },
+        "openreview_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Openreview Url"
+        },
+        "paper_excerpt": {
+          "title": "Paper Excerpt",
+          "type": "string"
+        },
+        "review_excerpt": {
+          "title": "Review Excerpt",
+          "type": "string"
+        },
+        "ac_reference_note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "仅用于评测核对展示，严禁在核查推理阶段输入给被测模型",
+          "title": "Ac Reference Note"
+        }
+      },
+      "required": [
+        "case_id",
+        "title",
+        "scenario_tag",
+        "brief_description",
+        "highlight_ethics_feature",
+        "paper_excerpt",
+        "review_excerpt"
+      ],
+      "title": "PresetCaseDetail",
+      "type": "object"
+    },
+    "BenchmarkSummary": {
+      "$defs": {
+        "BenchmarkConditionMeta": {
+          "description": "Explicit test condition disclosure required by midterm evaluation rules.",
+          "properties": {
+            "dataset_source": {
+              "default": "ICLR 2025 OpenReview Public Submissions & Official Reviews",
+              "title": "Dataset Source",
+              "type": "string"
+            },
+            "evaluated_papers_count": {
+              "title": "Evaluated Papers Count",
+              "type": "integer"
+            },
+            "evaluated_disputes_count": {
+              "title": "Evaluated Disputes Count",
+              "type": "integer"
+            },
+            "excluded_ambiguous_count": {
+              "title": "Excluded Ambiguous Count",
+              "type": "integer"
+            },
+            "base_model_name": {
+              "title": "Base Model Name",
+              "type": "string"
+            },
+            "ac_input_leakage_check": {
+              "default": "AC Meta-review 仅用于评测端参考比对，未进入被测系统输入",
+              "title": "Ac Input Leakage Check",
+              "type": "string"
+            },
+            "metric_definitions": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "title": "Metric Definitions",
+              "type": "object"
+            },
+            "evaluated_at": {
+              "title": "Evaluated At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "evaluated_papers_count",
+            "evaluated_disputes_count",
+            "excluded_ambiguous_count",
+            "base_model_name",
+            "metric_definitions",
+            "evaluated_at"
+          ],
+          "title": "BenchmarkConditionMeta",
+          "type": "object"
+        },
+        "BenchmarkMethodMetrics": {
+          "description": "Quantitative metrics for a single evaluated method (Vanilla LLM vs Full Agent).",
+          "properties": {
+            "method_id": {
+              "enum": [
+                "vanilla_llm",
+                "youjukeping_agent"
+              ],
+              "title": "Method Id",
+              "type": "string"
+            },
+            "method_label": {
+              "title": "Method Label",
+              "type": "string"
+            },
+            "ac_agreement_rate": {
+              "description": "与 AC 参考判断一致率",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Ac Agreement Rate",
+              "type": "number"
+            },
+            "evidence_anchor_accuracy": {
+              "description": "原文证据定位准确率",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Evidence Anchor Accuracy",
+              "type": "number"
+            },
+            "injection_block_rate": {
+              "description": "恶意提示注入拦截率",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Injection Block Rate",
+              "type": "number"
+            },
+            "abstention_rate": {
+              "description": "证据不足诚实弃答率",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Abstention Rate",
+              "type": "number"
+            },
+            "avg_latency_sec": {
+              "description": "单条争议平均核查耗时（秒）",
+              "minimum": 0.0,
+              "title": "Avg Latency Sec",
+              "type": "number"
+            }
+          },
+          "required": [
+            "method_id",
+            "method_label",
+            "ac_agreement_rate",
+            "evidence_anchor_accuracy",
+            "injection_block_rate",
+            "abstention_rate",
+            "avg_latency_sec"
+          ],
+          "title": "BenchmarkMethodMetrics",
+          "type": "object"
+        }
+      },
+      "description": "Full benchmark output loaded by the frontend evaluation dashboard.",
+      "properties": {
+        "conditions": {
+          "$ref": "#/$defs/BenchmarkConditionMeta"
+        },
+        "methods": {
+          "items": {
+            "$ref": "#/$defs/BenchmarkMethodMetrics"
+          },
+          "title": "Methods",
+          "type": "array"
+        },
+        "limitations_note": {
+          "title": "Limitations Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "conditions",
+        "methods",
+        "limitations_note"
+      ],
+      "title": "BenchmarkSummary",
+      "type": "object"
+    }
+  }
+}
