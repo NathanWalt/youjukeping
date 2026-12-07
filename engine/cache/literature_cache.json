@@ -1,0 +1,231 @@
+{
+  "papers": [
+    {
+      "paper_id": "arxiv:2404.14469",
+      "title": "SnapKV: LLM Knows What You are Looking for Before Generation",
+      "authors": [
+        "Li, Yuhong",
+        "Huang, Yingbing",
+        "Yang, Bowen",
+        "Venkitesh, Bharat",
+        "Locatelli, Acyr",
+        "Ye, Hanchen",
+        "Cai, Tianle",
+        "Lewis, Patrick",
+        "Chen, Deming"
+      ],
+      "published_date": "2024-04-22",
+      "url": "https://arxiv.org/abs/2404.14469v1",
+      "source": "arXiv v1",
+      "citation_count": 1419,
+      "citation_source": "https://openalex.org/W4415798413",
+      "citation_snapshot_date": "2026-12-08",
+      "aliases": [
+        "SnapKV"
+      ],
+      "profile": {
+        "tasks": [
+          "KV cache compression",
+          "long-context inference"
+        ],
+        "datasets": [
+          "LongBench"
+        ],
+        "metrics": [
+          "LongBench task scores"
+        ],
+        "protocols": [
+          "training-free",
+          "Mistral-7B-Instruct-v0.2",
+          "1024-token cache"
+        ],
+        "methods": [
+          "token eviction"
+        ]
+      },
+      "passages": [
+        {
+          "section": "Section 5.3, Table 1",
+          "text": "We evaluate SnapKV on these four models using LongBench [17], a multi-task benchmark designed to rigorously evaluate long context understanding capabilities across various datasets, spanning single and multi-document QA, summarization, few-shot learning, synthetic tasks, and code completion.",
+          "url": "https://arxiv.org/html/2404.14469v1#S5.SS3"
+        },
+        {
+          "section": "Section 5.3",
+          "text": "For each model, we test SnapKV with various settings: compressing KV caches in the prompt to 1024, 2048, and 4096 tokens.",
+          "url": "https://arxiv.org/html/2404.14469v1#S5.SS3"
+        },
+        {
+          "section": "Abstract",
+          "text": "To address this problem, this paper introduces SnapKV, an innovative and fine-tuning-free approach that efficiently minimizes KV cache size while still delivering comparable performance in real-world applications.",
+          "url": "https://arxiv.org/html/2404.14469v1#abstract1"
+        }
+      ]
+    },
+    {
+      "paper_id": "arxiv:2409.10593",
+      "title": "CSKV: Training-Efficient Channel Shrinking for KV Cache in Long-Context Scenarios",
+      "authors": [
+        "Wang, Luning",
+        "Li, Shiyao",
+        "Ning, Xuefei",
+        "Yuan, Zhihang",
+        "Yan, Shengen",
+        "Dai, Guohao",
+        "Wang, Yu"
+      ],
+      "published_date": "2024-09-16",
+      "url": "https://arxiv.org/abs/2409.10593v1",
+      "source": "arXiv v1",
+      "citation_count": 4,
+      "citation_source": "https://openalex.org/W4403752071",
+      "citation_snapshot_date": "2026-12-08",
+      "aliases": [
+        "CSKV"
+      ],
+      "profile": {
+        "tasks": [
+          "KV cache compression",
+          "long-context inference"
+        ],
+        "datasets": [
+          "LongBench-E",
+          "LVEval",
+          "LongEval"
+        ],
+        "protocols": [
+          "fine-tuning",
+          "Mistral-7B-Instruct-v0.2"
+        ],
+        "methods": [
+          "low-rank projection"
+        ]
+      },
+      "passages": [
+        {
+          "section": "Appendix A.2",
+          "text": "The entire fine-tuning process for each 7B model is completed within 90 minutes on a single NVIDIA A100-80G GPU, resulting in minimal training costs.",
+          "url": "https://arxiv.org/html/2409.10593v1#Ax1.SSx2"
+        },
+        {
+          "section": "Abstract",
+          "text": "To reduce the training costs, we minimize the layer-wise reconstruction loss for the compressed KV cache instead of retraining the entire LLMs.",
+          "url": "https://arxiv.org/html/2409.10593v1#abstract1"
+        }
+      ]
+    },
+    {
+      "paper_id": "arxiv:2309.17453",
+      "title": "Efficient Streaming Language Models with Attention Sinks",
+      "authors": [
+        "Xiao, Guangxuan",
+        "Tian, Yuandong",
+        "Chen, Beidi",
+        "Han, Song",
+        "Lewis, Mike"
+      ],
+      "published_date": "2023-09-29",
+      "url": "https://arxiv.org/abs/2309.17453v1",
+      "source": "arXiv v1",
+      "citation_count": 3123,
+      "citation_source": "https://openalex.org/W4387294617",
+      "citation_snapshot_date": "2026-12-08",
+      "aliases": [
+        "StreamingLLM"
+      ],
+      "profile": {
+        "tasks": [
+          "KV cache compression",
+          "language modeling"
+        ],
+        "datasets": [
+          "PG19"
+        ],
+        "metrics": [
+          "perplexity"
+        ],
+        "protocols": [
+          "training-free"
+        ],
+        "methods": [
+          "attention sinks"
+        ]
+      },
+      "passages": [
+        {
+          "section": "Section 4.1",
+          "text": "Meanwhile, the dense attention technique fails when the input length exceeds its pre-training window, and the window attention technique struggles when the input length surpasses the cache size, leading to the eviction of the initial tokens.",
+          "url": "https://arxiv.org/html/2309.17453v1#S4.SS1"
+        },
+        {
+          "section": "Section 4.1",
+          "text": "Figure 3 illustrates that StreamingLLM can match the oracle baseline (sliding window with re-computation) in terms of perplexity on texts spanning 20K tokens.",
+          "url": "https://arxiv.org/html/2309.17453v1#S4.SS1"
+        }
+      ]
+    },
+    {
+      "paper_id": "arxiv:2203.02155",
+      "title": "Training language models to follow instructions with human feedback",
+      "authors": [
+        "Ouyang, Long",
+        "Wu, Jeff",
+        "Jiang, Xu",
+        "Almeida, Diogo",
+        "Wainwright, Carroll L.",
+        "Mishkin, Pamela",
+        "Zhang, Chong",
+        "Agarwal, Sandhini",
+        "Slama, Katarina",
+        "Ray, Alex",
+        "Schulman, John",
+        "Hilton, Jacob",
+        "Kelton, Fraser",
+        "Miller, Luke",
+        "Simens, Maddie",
+        "Askell, Amanda",
+        "Welinder, Peter",
+        "Christiano, Paul",
+        "Leike, Jan",
+        "Lowe, Ryan"
+      ],
+      "published_date": "2022-03-04",
+      "url": "https://arxiv.org/abs/2203.02155v1",
+      "source": "arXiv v1",
+      "citation_count": 10193,
+      "citation_source": "https://openalex.org/W4226278401",
+      "citation_snapshot_date": "2026-12-08",
+      "aliases": [
+        "InstructGPT"
+      ],
+      "profile": {
+        "tasks": [
+          "instruction following"
+        ],
+        "datasets": [
+          "labeler-written and API prompts"
+        ],
+        "metrics": [
+          "human preference"
+        ],
+        "protocols": [
+          "fine-tuning"
+        ],
+        "methods": [
+          "reinforcement learning from human feedback"
+        ]
+      },
+      "passages": [
+        {
+          "section": "Abstract",
+          "text": "We then collect a dataset of rankings of model outputs, which we use to further fine-tune this supervised model using reinforcement learning from human feedback.",
+          "url": "https://arxiv.org/html/2203.02155v1#abstract1"
+        },
+        {
+          "section": "Introduction",
+          "text": "This technique uses human preferences as a reward signal to fine-tune our models.",
+          "url": "https://arxiv.org/html/2203.02155v1#S1"
+        }
+      ]
+    }
+  ]
+}
