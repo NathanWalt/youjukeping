@@ -1,0 +1,112 @@
+import type {
+  AuditRequest, AuditResult, PresetCaseDetail, PresetCaseSummary, SSEProgressEvent,
+} from "./contracts";
+import { caseSummary, demoCases, demoResults } from "./mockData";
+import { consumeAuditStream } from "./sse";
+
+export type ApiMode = "real" | "mock";
+export interface HealthResponse { status: string; engine_mode: "real" | "fallback_stub"; version: string }
+// HealthResponse is defined in openapi_routes.md rather than types.ts.
+interface ClientOptions {
+  mode?: ApiMode; baseUrl?: string; fetchImpl?: typeof fetch;
+  requestTimeoutMs?: number; streamTimeoutMs?: number; mockStepDelayMs?: number;
+}
+
+export class ApiError extends Error {
+  constructor(message: string, public readonly status?: number) { super(message); this.name = "ApiError"; }
+}
+
+export const configuredMode: ApiMode = process.env.NEXT_PUBLIC_USE_MOCK === "true" ? "mock" : "real";
+export const configuredBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000/api/v1";
+
+function wait(ms: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    signal?.throwIfAborted();
+    const onAbort = () => { clearTimeout(timer); reject(signal?.reason); };
+    const timer = setTimeout(() => { signal?.removeEventListener("abort", onAbort); resolve(); }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+export function createApiClient(options: ClientOptions = {}) {
+  const mode = options.mode ?? configuredMode;
+  const baseUrl = (options.baseUrl ?? configuredBaseUrl).replace(/\/+$/, "");
+  const transport = options.fetchImpl ?? fetch;
+
+  async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSignal): Promise<T> {
+    const timeout = AbortSignal.timeout(options.requestTimeoutMs ?? 6000);
+    const activeSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    let response: Response;
+    try { response = await transport(baseUrl + path, { ...init, signal: activeSignal }); }
+    catch (error) {
+      signal?.throwIfAborted();
+      if (timeout.aborted) throw new ApiError("后端请求超时，请检查服务后重试。");
+      throw new ApiError(error instanceof Error ? `无法连接后端：${error.message}` : "无法连接后端。");
+    }
+    if (!response.ok) throw new ApiError(`后端请求失败（HTTP ${response.status}）。`, response.status);
+    return await response.json() as T;
+  }
+
+  function findCase(caseId: string) {
+    const detail = demoCases.find(item => item.case_id === caseId);
+    if (!detail) throw new ApiError("未找到该离线演示案例。", 404);
+    return structuredClone(detail);
+  }
+
+  return {
+    mode, baseUrl,
+    async fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
+      if (mode === "mock") return { status: "ok", engine_mode: "fallback_stub", version: "0.1.0-demo" };
+      return request("/health", {}, signal);
+    },
+    async fetchPresetCases(signal?: AbortSignal): Promise<PresetCaseSummary[]> {
+      if (mode === "mock") return demoCases.map(caseSummary);
+      return request("/cases", {}, signal);
+    },
+    async fetchCaseDetail(caseId: string, signal?: AbortSignal): Promise<PresetCaseDetail> {
+      if (mode === "mock") return findCase(caseId);
+      return request(`/cases/${encodeURIComponent(caseId)}`, {}, signal);
+    },
+    async streamAudit(
+      payload: AuditRequest,
+      onProgress: (event: SSEProgressEvent) => void,
+      onResult: (result: AuditResult) => void,
+      onError: (error: Error) => void,
+      signal?: AbortSignal,
+    ): Promise<void> {
+      try {
+        signal?.throwIfAborted();
+        if (mode === "mock") {
+          const detail = findCase(payload.case_id ?? demoCases[0].case_id);
+          const result = structuredClone(demoResults.find(item => item.case_id === detail.case_id)!);
+          const stages: SSEProgressEvent["stage"][] = ["parse_document", "extract_claims", "retrieve_literature", "compare_conditions", "ethics_guardrails", "synthesize_verdict"];
+          const titles = ["解析材料", "提取主张与争议", "多源学术检索", "时间锁与可比性核对", "六维伦理护栏审查", "生成有据评议"];
+          for (let index = 0; index < stages.length; index++) {
+            const event: SSEProgressEvent = { step_index: index + 1, total_steps: 6, stage: stages[index], title: titles[index], detail: "离线样例回放，未调用检索或模型服务。", status: "running", timestamp: new Date().toISOString() };
+            onProgress(event);
+            await wait(options.mockStepDelayMs ?? 450, signal);
+            signal?.throwIfAborted();
+            onProgress({ ...event, status: "completed", timestamp: new Date().toISOString() });
+          }
+          signal?.throwIfAborted();
+          result.audit_id = `demo-audit-${crypto.randomUUID()}`;
+          result.session_id = `demo-session-${crypto.randomUUID()}`;
+          result.created_at = new Date().toISOString();
+          onResult(structuredClone(result));
+          return;
+        }
+        const timeout = AbortSignal.timeout(options.streamTimeoutMs ?? 180000);
+        const activeSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+        const response = await transport(baseUrl + "/audit/stream", {
+          method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+          body: JSON.stringify(payload), signal: activeSignal,
+        });
+        if (!response.ok) throw new ApiError(`核查请求失败（HTTP ${response.status}）。`, response.status);
+        await consumeAuditStream(response, { onProgress, onResult }, activeSignal);
+      } catch (error) {
+        if (signal?.aborted) return; // User cancellation is not a service failure.
+        onError(error instanceof Error ? error : new ApiError("核查执行失败。"));
+      }
+    },
+  };
+}
