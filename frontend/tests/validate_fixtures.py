@@ -17,6 +17,10 @@ for item in fixture["results"]:
     for verdict in result.verdicts:
         assert set(verdict.supporting_anchor_ids + verdict.opposing_anchor_ids) <= anchors
     for anchor in result.evidence_anchors:
+        if anchor.source_type == "external_literature":
+            assert anchor.quote.strip()
+            assert anchor.char_span is None  # Only an excerpt is available, not an external full text.
+            continue
         source = case.paper_excerpt if anchor.source_type == "target_paper" else case.review_excerpt
         assert anchor.quote in source
         if anchor.char_span:

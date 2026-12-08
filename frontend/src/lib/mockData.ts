@@ -9,7 +9,7 @@ export const demoResults: AuditResult[] = fixture.results.map(result => ({
   ...result,
   evidence_anchors: result.evidence_anchors.map(anchor => ({
     ...anchor,
-    char_span: anchor.char_span as [number, number],
+    char_span: anchor.char_span as [number, number] | null,
   })),
 })) as AuditResult[];
 
