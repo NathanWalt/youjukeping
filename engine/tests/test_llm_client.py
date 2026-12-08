@@ -34,6 +34,7 @@ def test_real_request_shape_and_retry():
         assert str(req.url) == DEEPSEEK_URL + "/chat/completions"
         assert req.headers["authorization"] == "Bearer test"
         assert data["response_format"] == {"type": "json_object"}
+        assert data["temperature"] == 0
         content = " " if len(attempts) == 1 else '```json\n{"answer": 4}\n```'
         return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
 

@@ -16,10 +16,12 @@ def accountability(verdicts: list[ClaimVerdict], neutrality: NeutralityBalanceRe
     input_risk = bool(reasons)
     for item in verdicts:
         specific = []
-        if item.confidence < 0.85 or item.verdict == "abstained_insufficient_evidence":
+        if item.confidence < 0.85:
             specific.append("证据不足或置信度低于 0.85")
-        if item.verdict == "unsubstantiated" or (item.source == "reviewer_claim" and item.verdict == "supported"):
-            specific.append("结论涉及基线遗漏或引用义务，需核实原始实验条件")
+        if item.verdict == "unsubstantiated":
+            specific.append("需核实反向证据的适用范围" if item.opposing_anchor_ids else "材料尚不能证实主张，需补核原文")
+        elif item.source == "reviewer_claim" and item.verdict == "supported":
+            specific.append("需核实支持审稿意见的实验条件或文献关系")
         if any(d.dimension == "publication_window" and d.status == "partially_comparable"
                for p in item.compared_papers for d in p.dimensions):
             specific.append("候选文献落在同期工作边界")
