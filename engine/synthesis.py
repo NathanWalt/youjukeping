@@ -291,7 +291,7 @@ def assess_claim(index: int, claim: DisputedClaim, profile: StudyProfile, title:
         verdict, confidence = "supported", 0.88
         reasoning = "论文原文逐字报告了这项测量结果，可核实审稿意见对该结果的转述。"
         recommendation = "核对相应实验表中的评测设置和数值。"
-    ctx.rule_decision = verdict
+    ctx.rule_decision = verdict if (demands or claim.source == "paper_claim") else None
     if verdict is not None:
         reasoning += " ".join(examples.values())
     elif ctx.unresolved_targets:

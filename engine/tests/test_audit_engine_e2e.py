@@ -173,6 +173,8 @@ def test_real_openreview_preset_cases_end_to_end(tmp_path):
                 raw = "\n\n".join(x.text for x in p.passages if (x.url or p.url) == a.url)
             else:
                 raw = raw_case["review_excerpt" if a.source_type == "review_comment" else "paper_excerpt"]
+                if a.source_type == "target_paper":
+                    assert a.page is not None and a.page >= 1
             assert a.quote == raw[slice(*a.char_span)]
         results[cid] = res
 
@@ -208,6 +210,111 @@ def test_real_openreview_preset_cases_end_to_end(tmp_path):
         and v.verdict == "unsubstantiated"
         for v in c3_verdicts
     )
+
+
+def test_fedcof_fulltext_deliberation_grounds_appendix_page19_table3_fedlp_rebuttal(tmp_path):
+    """Verify full 79k-char FedCOF manuscript automatically surfaces Page-19 Appendix Table 3 (Fed-LP) to refute FedAvg demand."""
+    import httpx
+    from engine.config import EngineConfig
+
+    def reply(req):
+        if req.url.host != "api.deepseek.com":
+            return httpx.Response(200, json={"data": []}) if "semanticscholar" in req.url.host else httpx.Response(
+                200, text='<feed xmlns="http://www.w3.org/2005/Atom"></feed>'
+            )
+        user_payload = json.loads(json.loads(req.content)["messages"][1]["content"])
+        if "paper" in user_payload:
+            # Verify condensed 79k-char paper fed to Stage-2 extractor preserved Appendix Table 3 (Fed-LP)!
+            assert "Table 3:" in user_payload["paper"] and "Fed-LP" in user_payload["paper"]
+            fedavg_review = next(
+                line.strip()
+                for line in user_payload["review"].splitlines()
+                if "distributed training of linear models" in line
+            )
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "content": json.dumps(
+                                    {
+                                        "profile": {
+                                            "tasks": ["federated learning with pre-trained models"],
+                                            "datasets": ["CIFAR100"],
+                                            "baselines": ["FedNCM", "Fed3R", "FedAvg"],
+                                        },
+                                        "claims": [
+                                            {
+                                                "source": "reviewer_claim",
+                                                "dispute_type": "missing_baseline",
+                                                "quote": fedavg_review,
+                                            }
+                                        ],
+                                    }
+                                )
+                            }
+                        }
+                    ]
+                },
+            )
+        if "public_sources" in user_payload:
+            return httpx.Response(200, json={"choices": [{"message": {"content": '{"papers":[]}'}}]})
+        claim_entry = next(
+            (c for c in user_payload["claims"] if "distributed training of linear models" in c["claim"]),
+            None,
+        )
+        if claim_entry is None:
+            return httpx.Response(200, json={"choices": [{"message": {"content": '{"assessments":[]}'}}]})
+        table3_ev = next(
+            (e for e in claim_entry["evidence"] if "Table 3:" in e["quote"] and "Fed-LP" in e["quote"]),
+            None,
+        )
+        assert table3_ev is not None, "Expected Page-19 Appendix Table 3 (Fed-LP) in FedAvg claim evidence bundle"
+        tid = table3_ev["anchor_id"]
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "assessments": [
+                                        {
+                                            "claim_id": claim_entry["claim_id"],
+                                            "verdict": "unsubstantiated",
+                                            "confidence": 0.90,
+                                            "findings": [
+                                                {
+                                                    "clause": "distributed training of linear models (using standard FedAvg)",
+                                                    "basis": "paper_report",
+                                                    "stance": "opposing",
+                                                    "anchor_ids": [tid],
+                                                }
+                                            ],
+                                            "reasoning": f"{tid} 的附录 Table 3 已包含使用 FedAvg 的联邦线性探测基线 Fed-LP，直接反驳了审稿人关于缺失该对比的质疑。",
+                                            "recommendation": f"建议在回复中礼貌引导审稿人查阅附录第 19 页 Table 3（{tid}）中的 Fed-LP 对比结果。",
+                                        }
+                                    ]
+                                }
+                            )
+                        }
+                    }
+                ]
+            },
+        )
+
+    engine = EvidenceAuditEngine(EngineConfig(api_key="test", cache_dir=tmp_path / "cache"), httpx.MockTransport(reply))
+    res = engine.run_audit(AuditRequest(case_id="case_03_fedcof_unfounded_review", dispute_type="missing_baseline"))
+    v = next(x for x in res.verdicts if "distributed training of linear models" in x.original_statement)
+    assert v.verdict == "unsubstantiated"
+    assert v.confidence == 0.90
+    assert v.opposing_anchor_ids
+    anc_map = {a.anchor_id: a for a in res.evidence_anchors}
+    opp_anchor = anc_map[v.opposing_anchor_ids[0]]
+    assert opp_anchor.page == 19
+    assert "Table 3:" in opp_anchor.quote and "Fed-LP" in opp_anchor.quote
 
 
 def test_public_evaluation_rows_use_only_blinded_inputs():
