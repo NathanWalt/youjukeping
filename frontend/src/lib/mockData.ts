@@ -19,8 +19,17 @@ export function createDemoResult(request: AuditRequest): AuditResult {
   const result = structuredClone(template);
   result.paper_title = request.paper_title?.trim() || result.paper_title;
   result.submission_cutoff_date = request.submission_cutoff_date ?? result.submission_cutoff_date;
-  if (!request.case_id) {
+  if (!request.case_id || (request.submission_cutoff_date && request.submission_cutoff_date !== template.submission_cutoff_date)) {
     result.case_id = null;
+    result.status = "abstained";
+    result.verdicts = [result.verdicts[0]];
+    result.verdicts[0].verdict = "abstained_insufficient_evidence";
+    result.verdicts[0].confidence = 0;
+    result.verdicts[0].supporting_anchor_ids = [];
+    result.verdicts[0].opposing_anchor_ids = [];
+    result.verdicts[0].compared_papers = [];
+    result.verdicts[0].recommendation = "请在真实后端中核验当前材料、日期窗口和公开文献，离线回放不形成实质建议。";
+    result.ethics_report.ungrounded_claims_downgraded = 1;
     result.paper_title = request.paper_title?.trim() || "自定义材料（离线演示）";
     result.evidence_anchors = [];
     result.ethics_report.explainability_verified_anchors = 0;

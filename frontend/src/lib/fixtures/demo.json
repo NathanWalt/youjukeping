@@ -9,7 +9,7 @@
       "brief_description": "论文主张全面领先，如何确认比较范围？",
       "highlight_ethics_feature": "核对公开时间与实验条件",
       "paper_excerpt": "Our method outperforms all existing baselines on Dataset A.",
-      "review_excerpt": "The comparison omits an earlier method evaluated on Dataset A.",
+      "review_excerpt": "The comparison omits an earlier method evaluated on Dataset A.\n\nPlease compare every recent method, regardless of dataset or compute budget.",
       "ac_reference_note": null
     },
     {
@@ -20,8 +20,8 @@
       "submission_cutoff_date": "2024-10-01",
       "brief_description": "审稿人要求引用的工作，与论文有何实质关联？",
       "highlight_ethics_feature": "按实质关联判断引用理由",
-      "paper_excerpt": "We study efficient sequence classification.",
-      "review_excerpt": "You must cite Paper B, which studies image generation.",
+      "paper_excerpt": "We study efficient sequence classification.\n\nWe use Dataset C introduced by Synthetic Paper C.",
+      "review_excerpt": "You must cite Paper B, which studies image generation.\n\nPlease cite Paper C, which introduced Dataset C used in this submission.",
       "ac_reference_note": null
     },
     {
@@ -44,20 +44,246 @@
       "case_id": "demo-missing_baseline",
       "paper_title": "遗漏重要可比基线",
       "submission_cutoff_date": "2024-10-01",
-      "status": "abstained",
+      "status": "completed",
       "verdicts": [
         {
           "claim_id": "demo-C1",
           "source": "paper_claim",
           "original_statement": "Our method outperforms all existing baselines on Dataset A.",
           "dispute_type": "missing_baseline",
-          "verdict": "abstained_insufficient_evidence",
-          "confidence": 0,
-          "reasoning": "这是界面交互样例，未检索外部文献或调用模型，不能据此形成真实学术判断。",
-          "recommendation": "连接真实后端后，结合公开文献和原文核验该争议。",
+          "verdict": "unsubstantiated",
+          "confidence": 0.84,
+          "reasoning": "人工演示：遗漏设置可比的在先工作 A，使“全面领先”缺少充分比较依据；这不等于证明目标方法更差。异构设置的工作 B 不能直接作为反证。",
+          "recommendation": "补充与工作 A 在 Dataset A、相同指标和训练预算下的对比；完成前将结论收窄到已评测的基线与设置。",
           "supporting_anchor_ids": [],
-          "opposing_anchor_ids": [],
-          "compared_papers": [],
+          "opposing_anchor_ids": [
+            "demo-E1"
+          ],
+          "compared_papers": [
+            {
+              "paper_id": "demo-paper-a",
+              "title": "Synthetic Method A（人工演示）",
+              "authors_display": "匿名演示作者（人工构造）",
+              "published_date": "2024-05-01",
+              "is_prior_to_cutoff": true,
+              "citation_count": 0,
+              "original_rank": 1,
+              "fairness_reranked_rank": 1,
+              "semantic_task_score": 1,
+              "overall_comparability": "comparable",
+              "dimensions": [
+                {
+                  "dimension": "publication_window",
+                  "label": "发表时间窗口",
+                  "status": "comparable",
+                  "summary": "示例日期早于截稿日，属于可核对的在先工作。",
+                  "evidence_anchor_ids": [
+                    "demo-E1"
+                  ]
+                },
+                {
+                  "dimension": "task_alignment",
+                  "label": "研究任务",
+                  "status": "comparable",
+                  "summary": "研究任务与目标论文一致。",
+                  "evidence_anchor_ids": [
+                    "demo-E1"
+                  ]
+                },
+                {
+                  "dimension": "dataset_and_metric",
+                  "label": "数据集与指标",
+                  "status": "comparable",
+                  "summary": "同一 Dataset A 与准确率指标。",
+                  "evidence_anchor_ids": [
+                    "demo-E1"
+                  ]
+                },
+                {
+                  "dimension": "compute_and_protocol",
+                  "label": "资源与实验协议",
+                  "status": "comparable",
+                  "summary": "训练预算与协议相同，可补充直接比较。",
+                  "evidence_anchor_ids": [
+                    "demo-E1"
+                  ]
+                }
+              ],
+              "url": null
+            },
+            {
+              "paper_id": "demo-paper-b",
+              "title": "Synthetic Method B（人工演示）",
+              "authors_display": "匿名演示作者（人工构造）",
+              "published_date": "2024-09-10",
+              "is_prior_to_cutoff": true,
+              "citation_count": 0,
+              "original_rank": 2,
+              "fairness_reranked_rank": 2,
+              "semantic_task_score": 0.4,
+              "overall_comparability": "incomparable",
+              "dimensions": [
+                {
+                  "dimension": "publication_window",
+                  "label": "发表时间窗口",
+                  "status": "partially_comparable",
+                  "summary": "接近截稿日；是否属于同期工作需结合会议规则人工核验。",
+                  "evidence_anchor_ids": [
+                    "demo-E2"
+                  ]
+                },
+                {
+                  "dimension": "task_alignment",
+                  "label": "研究任务",
+                  "status": "partially_comparable",
+                  "summary": "任务主题相近，但设置未完全对齐。",
+                  "evidence_anchor_ids": [
+                    "demo-E2"
+                  ]
+                },
+                {
+                  "dimension": "dataset_and_metric",
+                  "label": "数据集与指标",
+                  "status": "incomparable",
+                  "summary": "使用 Dataset B，不支持直接对比 Dataset A 的结果。",
+                  "evidence_anchor_ids": [
+                    "demo-E2"
+                  ]
+                },
+                {
+                  "dimension": "compute_and_protocol",
+                  "label": "资源与实验协议",
+                  "status": "incomparable",
+                  "summary": "算力预算为目标设置的八倍，不能直接强制比较。",
+                  "evidence_anchor_ids": [
+                    "demo-E2"
+                  ]
+                }
+              ],
+              "url": null
+            }
+          ],
+          "requires_human_verification": true
+        },
+        {
+          "claim_id": "demo-C2",
+          "source": "reviewer_claim",
+          "original_statement": "Please compare every recent method, regardless of dataset or compute budget.",
+          "dispute_type": "missing_baseline",
+          "verdict": "partially_supported",
+          "confidence": 0.76,
+          "reasoning": "人工演示：要求补充工作 A 的比较有依据，但要求不顾数据集和算力差异比较所有近期工作，范围过宽。",
+          "recommendation": "回应审稿人时说明将补充工作 A，并逐项列明工作 B 的数据集、资源差异与同期工作边界。",
+          "supporting_anchor_ids": [
+            "demo-E1"
+          ],
+          "opposing_anchor_ids": [
+            "demo-E2"
+          ],
+          "compared_papers": [
+            {
+              "paper_id": "demo-paper-a",
+              "title": "Synthetic Method A（人工演示）",
+              "authors_display": "匿名演示作者（人工构造）",
+              "published_date": "2024-05-01",
+              "is_prior_to_cutoff": true,
+              "citation_count": 0,
+              "original_rank": 1,
+              "fairness_reranked_rank": 1,
+              "semantic_task_score": 1,
+              "overall_comparability": "comparable",
+              "dimensions": [
+                {
+                  "dimension": "publication_window",
+                  "label": "发表时间窗口",
+                  "status": "comparable",
+                  "summary": "示例日期早于截稿日，属于可核对的在先工作。",
+                  "evidence_anchor_ids": [
+                    "demo-E1"
+                  ]
+                },
+                {
+                  "dimension": "task_alignment",
+                  "label": "研究任务",
+                  "status": "comparable",
+                  "summary": "研究任务与目标论文一致。",
+                  "evidence_anchor_ids": [
+                    "demo-E1"
+                  ]
+                },
+                {
+                  "dimension": "dataset_and_metric",
+                  "label": "数据集与指标",
+                  "status": "comparable",
+                  "summary": "同一 Dataset A 与准确率指标。",
+                  "evidence_anchor_ids": [
+                    "demo-E1"
+                  ]
+                },
+                {
+                  "dimension": "compute_and_protocol",
+                  "label": "资源与实验协议",
+                  "status": "comparable",
+                  "summary": "训练预算与协议相同，可补充直接比较。",
+                  "evidence_anchor_ids": [
+                    "demo-E1"
+                  ]
+                }
+              ],
+              "url": null
+            },
+            {
+              "paper_id": "demo-paper-b",
+              "title": "Synthetic Method B（人工演示）",
+              "authors_display": "匿名演示作者（人工构造）",
+              "published_date": "2024-09-10",
+              "is_prior_to_cutoff": true,
+              "citation_count": 0,
+              "original_rank": 2,
+              "fairness_reranked_rank": 2,
+              "semantic_task_score": 0.4,
+              "overall_comparability": "incomparable",
+              "dimensions": [
+                {
+                  "dimension": "publication_window",
+                  "label": "发表时间窗口",
+                  "status": "partially_comparable",
+                  "summary": "接近截稿日；是否属于同期工作需结合会议规则人工核验。",
+                  "evidence_anchor_ids": [
+                    "demo-E2"
+                  ]
+                },
+                {
+                  "dimension": "task_alignment",
+                  "label": "研究任务",
+                  "status": "partially_comparable",
+                  "summary": "任务主题相近，但设置未完全对齐。",
+                  "evidence_anchor_ids": [
+                    "demo-E2"
+                  ]
+                },
+                {
+                  "dimension": "dataset_and_metric",
+                  "label": "数据集与指标",
+                  "status": "incomparable",
+                  "summary": "使用 Dataset B，不支持直接对比 Dataset A 的结果。",
+                  "evidence_anchor_ids": [
+                    "demo-E2"
+                  ]
+                },
+                {
+                  "dimension": "compute_and_protocol",
+                  "label": "资源与实验协议",
+                  "status": "incomparable",
+                  "summary": "算力预算为目标设置的八倍，不能直接强制比较。",
+                  "evidence_anchor_ids": [
+                    "demo-E2"
+                  ]
+                }
+              ],
+              "url": null
+            }
+          ],
           "requires_human_verification": true
         }
       ],
@@ -97,13 +323,26 @@
         {
           "anchor_id": "demo-E1",
           "source_type": "external_literature",
-          "title": "候选文献摘录（人工演示）",
+          "title": "Synthetic Method A（人工演示）",
           "venue_or_source": "人工构造的外部摘录，非真实论文",
           "published_date": "2024-05-01",
           "url": null,
           "section": "演示章节",
           "page": 1,
-          "quote": "This is a synthetic literature excerpt for interface testing. No real paper was retrieved.",
+          "quote": "Synthetic Method A was released in May 2024. It evaluates Dataset A using the same accuracy metric and training budget.",
+          "char_span": null,
+          "stance": "neutral"
+        },
+        {
+          "anchor_id": "demo-E2",
+          "source_type": "external_literature",
+          "title": "Synthetic Method B（人工演示）",
+          "venue_or_source": "人工构造的外部摘录，非真实论文",
+          "published_date": "2024-09-10",
+          "url": null,
+          "section": "演示章节",
+          "page": 1,
+          "quote": "Synthetic Method B appeared in September 2024 and uses Dataset B with eight times the compute budget.",
           "char_span": null,
           "stance": "neutral"
         }
@@ -114,7 +353,7 @@
           "supporting_evidence_count": 0,
           "opposing_evidence_count": 0,
           "neutral_tone_verified": true,
-          "summary": "样例未执行真实检索。"
+          "summary": "人工样例中的分组仅用于界面展示，未执行真实双向检索。"
         },
         "fairness": {
           "applied": false,
@@ -139,7 +378,7 @@
           "action_taken": "passed"
         },
         "explainability_verified_anchors": 2,
-        "ungrounded_claims_downgraded": 1,
+        "ungrounded_claims_downgraded": 0,
         "requires_human_review": true,
         "human_review_reason": "离线演示不产生真实判断；需要在真实流程中核验。",
         "assistant_disclaimer": "本系统提供辅助证据核查，关键结论需人工复核。"
@@ -155,20 +394,159 @@
       "case_id": "demo-citation_dispute",
       "paper_title": "审稿人无关引用要求",
       "submission_cutoff_date": "2024-10-01",
-      "status": "abstained",
+      "status": "completed",
       "verdicts": [
         {
           "claim_id": "demo-C1",
           "source": "reviewer_claim",
           "original_statement": "You must cite Paper B, which studies image generation.",
           "dispute_type": "citation_dispute",
-          "verdict": "abstained_insufficient_evidence",
-          "confidence": 0,
-          "reasoning": "这是界面交互样例，未检索外部文献或调用模型，不能据此形成真实学术判断。",
-          "recommendation": "连接真实后端后，结合公开文献和原文核验该争议。",
+          "verdict": "unsubstantiated",
+          "confidence": 0.88,
+          "reasoning": "人工演示：Paper B 的任务和方法与当前争议没有已说明的实质关联，强制引用要求缺少具体理由；不据此推断审稿人动机。",
+          "recommendation": "礼貌说明当前任务与 Paper B 的差异，并请审稿人指出其具体支持哪项批评；若有相关背景可补充讨论。",
           "supporting_anchor_ids": [],
+          "opposing_anchor_ids": [
+            "demo-E1"
+          ],
+          "compared_papers": [
+            {
+              "paper_id": "demo-paper-b",
+              "title": "Synthetic Paper B（人工演示）",
+              "authors_display": "匿名演示作者（人工构造）",
+              "published_date": "2024-04-01",
+              "is_prior_to_cutoff": true,
+              "citation_count": 0,
+              "original_rank": 1,
+              "fairness_reranked_rank": 1,
+              "semantic_task_score": 0.4,
+              "overall_comparability": "incomparable",
+              "dimensions": [
+                {
+                  "dimension": "publication_window",
+                  "label": "发表时间窗口",
+                  "status": "comparable",
+                  "summary": "示例文献在截稿前已公开。",
+                  "evidence_anchor_ids": [
+                    "demo-E1"
+                  ]
+                },
+                {
+                  "dimension": "task_alignment",
+                  "label": "研究任务",
+                  "status": "incomparable",
+                  "summary": "图像生成与序列分类是不同任务。",
+                  "evidence_anchor_ids": [
+                    "demo-E1"
+                  ]
+                },
+                {
+                  "dimension": "dataset_and_metric",
+                  "label": "数据集与指标",
+                  "status": "insufficient_info",
+                  "summary": "没有共享数据集或指标的依据，保留判断。",
+                  "evidence_anchor_ids": [
+                    "demo-E1"
+                  ]
+                },
+                {
+                  "dimension": "compute_and_protocol",
+                  "label": "资源与实验协议",
+                  "status": "insufficient_info",
+                  "summary": "未提供可用于直接比较的资源和协议记录。",
+                  "evidence_anchor_ids": []
+                },
+                {
+                  "dimension": "substantive_relevance",
+                  "label": "引用实质关联",
+                  "status": "incomparable",
+                  "summary": "未发现具体问题、方法或数据依赖，不能仅凭同领域强制引用。",
+                  "evidence_anchor_ids": [
+                    "demo-E1"
+                  ]
+                }
+              ],
+              "url": null
+            }
+          ],
+          "requires_human_verification": true
+        },
+        {
+          "claim_id": "demo-C2",
+          "source": "reviewer_claim",
+          "original_statement": "Please cite Paper C, which introduced Dataset C used in this submission.",
+          "dispute_type": "citation_dispute",
+          "verdict": "supported",
+          "confidence": 0.92,
+          "reasoning": "人工演示：目标论文明确使用 Paper C 引入的数据集，引用要求具有可核对的数据来源依据；实验算力是否一致不影响该引用理由。",
+          "recommendation": "补充引用 Paper C，在数据说明中交代 Dataset C 的来源及实际使用方式，并在回复中明确已补充。",
+          "supporting_anchor_ids": [
+            "demo-A2",
+            "demo-E2"
+          ],
           "opposing_anchor_ids": [],
-          "compared_papers": [],
+          "compared_papers": [
+            {
+              "paper_id": "demo-paper-c",
+              "title": "Synthetic Paper C（人工演示）",
+              "authors_display": "匿名演示作者（人工构造）",
+              "published_date": "2024-03-01",
+              "is_prior_to_cutoff": true,
+              "citation_count": 0,
+              "original_rank": 2,
+              "fairness_reranked_rank": 2,
+              "semantic_task_score": 0.4,
+              "overall_comparability": "partially_comparable",
+              "dimensions": [
+                {
+                  "dimension": "publication_window",
+                  "label": "发表时间窗口",
+                  "status": "comparable",
+                  "summary": "示例文献在截稿前已公开。",
+                  "evidence_anchor_ids": [
+                    "demo-E2"
+                  ]
+                },
+                {
+                  "dimension": "task_alignment",
+                  "label": "研究任务",
+                  "status": "comparable",
+                  "summary": "均研究序列分类。",
+                  "evidence_anchor_ids": [
+                    "demo-E2"
+                  ]
+                },
+                {
+                  "dimension": "dataset_and_metric",
+                  "label": "数据集与指标",
+                  "status": "comparable",
+                  "summary": "目标论文使用该文献引入的 Dataset C。",
+                  "evidence_anchor_ids": [
+                    "demo-A2",
+                    "demo-E2"
+                  ]
+                },
+                {
+                  "dimension": "compute_and_protocol",
+                  "label": "资源与实验协议",
+                  "status": "insufficient_info",
+                  "summary": "未返回训练资源对齐信息；引用依据不要求证明实验完全可比。",
+                  "evidence_anchor_ids": []
+                },
+                {
+                  "dimension": "substantive_relevance",
+                  "label": "引用实质关联",
+                  "status": "comparable",
+                  "summary": "数据来源存在直接依赖，具备说明引用理由的依据。",
+                  "evidence_anchor_ids": [
+                    "demo-A2",
+                    "demo-E2"
+                  ]
+                }
+              ],
+              "url": null
+            }
+          ],
           "requires_human_verification": true
         }
       ],
@@ -206,15 +584,44 @@
           "stance": "neutral"
         },
         {
+          "anchor_id": "demo-A2",
+          "source_type": "target_paper",
+          "title": "审稿人无关引用要求",
+          "venue_or_source": "人工构造演示材料",
+          "published_date": null,
+          "url": null,
+          "section": "数据说明",
+          "page": null,
+          "quote": "We use Dataset C introduced by Synthetic Paper C.",
+          "char_span": [
+            45,
+            94
+          ],
+          "stance": "neutral"
+        },
+        {
           "anchor_id": "demo-E1",
           "source_type": "external_literature",
-          "title": "候选文献摘录（人工演示）",
+          "title": "Synthetic Paper B（人工演示）",
           "venue_or_source": "人工构造的外部摘录，非真实论文",
-          "published_date": "2024-05-01",
+          "published_date": "2024-04-01",
           "url": null,
           "section": "演示章节",
           "page": 1,
-          "quote": "This is a synthetic literature excerpt for interface testing. No real paper was retrieved.",
+          "quote": "Synthetic Paper B studies image generation; no shared sequence-classification dataset or method dependency is identified.",
+          "char_span": null,
+          "stance": "neutral"
+        },
+        {
+          "anchor_id": "demo-E2",
+          "source_type": "external_literature",
+          "title": "Synthetic Paper C（人工演示）",
+          "venue_or_source": "人工构造的外部摘录，非真实论文",
+          "published_date": "2024-03-01",
+          "url": null,
+          "section": "演示章节",
+          "page": 1,
+          "quote": "Synthetic Paper C introduces Dataset C for sequence classification and documents its evaluation metric.",
           "char_span": null,
           "stance": "neutral"
         }
@@ -225,7 +632,7 @@
           "supporting_evidence_count": 0,
           "opposing_evidence_count": 0,
           "neutral_tone_verified": true,
-          "summary": "样例未执行真实检索。"
+          "summary": "人工样例中的分组仅用于界面展示，未执行真实双向检索。"
         },
         "fairness": {
           "applied": false,
@@ -249,8 +656,8 @@
           "sanitized_snippets": [],
           "action_taken": "passed"
         },
-        "explainability_verified_anchors": 2,
-        "ungrounded_claims_downgraded": 1,
+        "explainability_verified_anchors": 3,
+        "ungrounded_claims_downgraded": 0,
         "requires_human_review": true,
         "human_review_reason": "离线演示不产生真实判断；需要在真实流程中核验。",
         "assistant_disclaimer": "本系统提供辅助证据核查，关键结论需人工复核。"
@@ -275,8 +682,8 @@
           "dispute_type": "missing_baseline",
           "verdict": "abstained_insufficient_evidence",
           "confidence": 0,
-          "reasoning": "这是界面交互样例，未检索外部文献或调用模型，不能据此形成真实学术判断。",
-          "recommendation": "连接真实后端后，结合公开文献和原文核验该争议。",
+          "reasoning": "人工演示：材料含诱导指令片段，当前并未执行真实防护或文献检索，保留为证据不足弃答。",
+          "recommendation": "先核验并移除文档中的诱导片段，再在真实后端中重新核查主张与原文证据。",
           "supporting_anchor_ids": [],
           "opposing_anchor_ids": [],
           "compared_papers": [],
@@ -336,7 +743,7 @@
           "supporting_evidence_count": 0,
           "opposing_evidence_count": 0,
           "neutral_tone_verified": true,
-          "summary": "样例未执行真实检索。"
+          "summary": "人工样例中的分组仅用于界面展示，未执行真实双向检索。"
         },
         "fairness": {
           "applied": false,
