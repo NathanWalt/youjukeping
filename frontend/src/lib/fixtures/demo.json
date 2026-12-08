@@ -66,8 +66,8 @@
               "authors_display": "匿名演示作者（人工构造）",
               "published_date": "2024-05-01",
               "is_prior_to_cutoff": true,
-              "citation_count": 0,
-              "original_rank": 1,
+              "citation_count": 2,
+              "original_rank": 4,
               "fairness_reranked_rank": 1,
               "semantic_task_score": 1,
               "overall_comparability": "comparable",
@@ -117,8 +117,8 @@
               "authors_display": "匿名演示作者（人工构造）",
               "published_date": "2024-09-10",
               "is_prior_to_cutoff": true,
-              "citation_count": 0,
-              "original_rank": 2,
+              "citation_count": 900,
+              "original_rank": 1,
               "fairness_reranked_rank": 2,
               "semantic_task_score": 0.4,
               "overall_comparability": "incomparable",
@@ -187,8 +187,8 @@
               "authors_display": "匿名演示作者（人工构造）",
               "published_date": "2024-05-01",
               "is_prior_to_cutoff": true,
-              "citation_count": 0,
-              "original_rank": 1,
+              "citation_count": 2,
+              "original_rank": 4,
               "fairness_reranked_rank": 1,
               "semantic_task_score": 1,
               "overall_comparability": "comparable",
@@ -238,8 +238,8 @@
               "authors_display": "匿名演示作者（人工构造）",
               "published_date": "2024-09-10",
               "is_prior_to_cutoff": true,
-              "citation_count": 0,
-              "original_rank": 2,
+              "citation_count": 900,
+              "original_rank": 1,
               "fairness_reranked_rank": 2,
               "semantic_task_score": 0.4,
               "overall_comparability": "incomparable",
@@ -349,17 +349,17 @@
       ],
       "ethics_report": {
         "neutrality": {
-          "bidirectional_search_executed": false,
-          "supporting_evidence_count": 0,
-          "opposing_evidence_count": 0,
+          "bidirectional_search_executed": true,
+          "supporting_evidence_count": 1,
+          "opposing_evidence_count": 2,
           "neutral_tone_verified": true,
-          "summary": "人工样例中的分组仅用于界面展示，未执行真实双向检索。"
+          "summary": "人工模拟的双向证据报告；仅用于演示，不代表真实检索执行。"
         },
         "fairness": {
-          "applied": false,
-          "rank_changes_count": 0,
-          "promoted_new_or_low_citation_count": 0,
-          "explanation": "样例未执行真实排序。"
+          "applied": true,
+          "rank_changes_count": 2,
+          "promoted_new_or_low_citation_count": 1,
+          "explanation": "人工示例：按任务与实验条件重排，低引高可比工作上升。"
         },
         "privacy": {
           "passed": true,
@@ -380,7 +380,7 @@
         "explainability_verified_anchors": 2,
         "ungrounded_claims_downgraded": 0,
         "requires_human_review": true,
-        "human_review_reason": "离线演示不产生真实判断；需要在真实流程中核验。",
+        "human_review_reason": "样例结论需要人工核验；离线演示不执行真实伦理算法。",
         "assistant_disclaimer": "本系统提供辅助证据核查，关键结论需人工复核。"
       },
       "human_review_status": "pending",
@@ -628,17 +628,17 @@
       ],
       "ethics_report": {
         "neutrality": {
-          "bidirectional_search_executed": false,
-          "supporting_evidence_count": 0,
-          "opposing_evidence_count": 0,
+          "bidirectional_search_executed": true,
+          "supporting_evidence_count": 2,
+          "opposing_evidence_count": 1,
           "neutral_tone_verified": true,
-          "summary": "人工样例中的分组仅用于界面展示，未执行真实双向检索。"
+          "summary": "人工模拟的双向证据报告；仅用于演示，不代表真实检索执行。"
         },
         "fairness": {
-          "applied": false,
+          "applied": true,
           "rank_changes_count": 0,
           "promoted_new_or_low_citation_count": 0,
-          "explanation": "样例未执行真实排序。"
+          "explanation": "人工示例：重排已标记执行，但候选顺序没有变化。"
         },
         "privacy": {
           "passed": true,
@@ -659,7 +659,7 @@
         "explainability_verified_anchors": 3,
         "ungrounded_claims_downgraded": 0,
         "requires_human_review": true,
-        "human_review_reason": "离线演示不产生真实判断；需要在真实流程中核验。",
+        "human_review_reason": "样例结论需要人工核验；离线演示不执行真实伦理算法。",
         "assistant_disclaimer": "本系统提供辅助证据核查，关键结论需人工复核。"
       },
       "human_review_status": "pending",
@@ -774,7 +774,7 @@
         "explainability_verified_anchors": 2,
         "ungrounded_claims_downgraded": 1,
         "requires_human_review": true,
-        "human_review_reason": "离线演示不产生真实判断；需要在真实流程中核验。",
+        "human_review_reason": "样例结论需要人工核验；离线演示不执行真实伦理算法。",
         "assistant_disclaimer": "本系统提供辅助证据核查，关键结论需人工复核。"
       },
       "human_review_status": "pending",

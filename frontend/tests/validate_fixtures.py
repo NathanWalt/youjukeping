@@ -26,6 +26,9 @@ for item in fixture["results"]:
                 assert "substantive_relevance" in dimensions
             for dimension in paper.dimensions:
                 assert set(dimension.evidence_anchor_ids) <= anchors
+    ranking_records = {(paper.paper_id, paper.original_rank, paper.fairness_reranked_rank) for verdict in result.verdicts for paper in verdict.compared_papers}
+    if result.ethics_report.fairness.applied:
+        assert result.ethics_report.fairness.rank_changes_count == sum(before != after for _, before, after in ranking_records)
     for anchor in result.evidence_anchors:
         if anchor.source_type == "external_literature":
             assert anchor.quote.strip()

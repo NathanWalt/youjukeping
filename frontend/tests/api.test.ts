@@ -130,3 +130,35 @@ test("upload cancellation is propagated to the fetch transport", async () => {
   } });
   await assert.rejects(api.uploadSessionPdf(pdf(), "", controller.signal), { name: "AbortError" });
 });
+
+const purgeReceipt = { session_id: "s/1", purged_files_count: 2, purged_at: "2026-12-08T00:00:00Z", message: "Temporary files purged" };
+
+test("real purge uses encoded DELETE route and requires matching confirmation", async () => {
+  const api = createApiClient({ mode: "real", fetchImpl: async (url, init) => {
+    assert.equal(String(url), "http://127.0.0.1:8000/api/v1/sessions/s%2F1/purge");
+    assert.equal(init?.method, "DELETE"); return Response.json(purgeReceipt);
+  } });
+  assert.deepEqual(await api.purgeSession("s/1"), purgeReceipt);
+  for (const response of [{ ...purgeReceipt, session_id: "other-session" }, { ...purgeReceipt, purged_files_count: -1 }, { ...purgeReceipt, purged_at: "invalid-date" }]) {
+    const broken = createApiClient({ mode: "real", fetchImpl: async () => Response.json(response) });
+    await assert.rejects(broken.purgeSession("s/1"), /清理回执/);
+  }
+});
+
+test("purge failures do not silently fall back and caller cancellation propagates", async () => {
+  const api = createApiClient({ mode: "real", fetchImpl: async () => new Response("unavailable", { status: 503 }) });
+  await assert.rejects(api.purgeSession("s/1"), /503/);
+  const controller = new AbortController(); controller.abort();
+  await assert.rejects(api.purgeSession("s/1", controller.signal), { name: "AbortError" });
+});
+
+test("demo cleanup is local, scoped to known sessions and safely repeatable", async () => {
+  const api = createApiClient({ mode: "mock", mockStepDelayMs: 0, fetchImpl: async () => assert.fail("demo cleanup accessed network") });
+  let sessionId = "";
+  await api.streamAudit({ case_id: demoCases[0].case_id }, noop, result => { sessionId = result.session_id; }, error => assert.fail(error.message));
+  const receipt = await api.purgeSession(sessionId);
+  assert.equal(receipt.purged_files_count, 0); assert.match(receipt.message, /没有上传或物理删除真实文件/);
+  assert.equal((await api.purgeSession(sessionId)).purged_files_count, 0);
+  await assert.rejects(api.purgeSession("unknown"), /未找到/);
+  await assert.rejects(createApiClient({ mode: "mock" }).purgeSession(sessionId), /未找到/);
+});

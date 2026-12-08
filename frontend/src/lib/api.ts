@@ -1,5 +1,5 @@
 import type {
-  AuditRequest, AuditResult, PresetCaseDetail, PresetCaseSummary, SSEProgressEvent,
+  AuditRequest, AuditResult, PresetCaseDetail, PresetCaseSummary, SessionPurgeResponse, SSEProgressEvent,
 } from "./contracts";
 import { caseSummary, createDemoResult, demoCases } from "./mockData";
 import { validatePdf } from "./auditInput";
@@ -37,6 +37,8 @@ export function createApiClient(options: ClientOptions = {}) {
   const mode = options.mode ?? configuredMode;
   const baseUrl = (options.baseUrl ?? configuredBaseUrl).replace(/\/+$/, "");
   const transport = options.fetchImpl ?? fetch;
+  const demoSessions = new Set<string>();
+  const purgedDemoSessions = new Set<string>();
 
   async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSignal, timeoutMs = options.requestTimeoutMs ?? 6000): Promise<T> {
     const timeout = AbortSignal.timeout(timeoutMs);
@@ -86,6 +88,21 @@ export function createApiClient(options: ClientOptions = {}) {
       }
       return result;
     },
+    async purgeSession(sessionId: string, signal?: AbortSignal): Promise<SessionPurgeResponse> {
+      signal?.throwIfAborted();
+      if (!sessionId.trim()) throw new ApiError("缺少可清理的会话标识。");
+      if (mode === "mock") {
+        if (!demoSessions.has(sessionId) && !purgedDemoSessions.has(sessionId)) throw new ApiError("未找到该本地演示会话。", 404);
+        demoSessions.delete(sessionId); purgedDemoSessions.add(sessionId);
+        return { session_id: sessionId, purged_files_count: 0, purged_at: new Date().toISOString(), message: "已清除本页演示会话；没有上传或物理删除真实文件。" };
+      }
+      const result = await request<SessionPurgeResponse>(`/sessions/${encodeURIComponent(sessionId)}/purge`, { method: "DELETE" }, signal);
+      if (!result || result.session_id !== sessionId || !Number.isSafeInteger(result.purged_files_count) || result.purged_files_count < 0 ||
+          typeof result.purged_at !== "string" || Number.isNaN(Date.parse(result.purged_at)) || typeof result.message !== "string") {
+        throw new ApiError("后端没有返回有效且匹配的清理回执，本页材料保留，请核验后重试。");
+      }
+      return result;
+    },
     async streamAudit(
       payload: AuditRequest,
       onProgress: (event: SSEProgressEvent) => void,
@@ -111,6 +128,7 @@ export function createApiClient(options: ClientOptions = {}) {
           result.audit_id = `demo-audit-${crypto.randomUUID()}`;
           result.session_id = `demo-session-${crypto.randomUUID()}`;
           result.created_at = new Date().toISOString();
+          demoSessions.add(result.session_id);
           onResult(structuredClone(result));
           return;
         }
