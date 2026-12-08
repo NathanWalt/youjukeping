@@ -1,10 +1,11 @@
-"""FastAPI application factory, CORS setup, error handlers, and health endpoint."""
+"""FastAPI application factory, security/CORS middlewares, error handlers, and health endpoint."""
 
 from __future__ import annotations
 
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -15,6 +16,7 @@ from backend.app.api.cases_and_eval import router as cases_and_eval_router
 from backend.app.api.reviews import router as reviews_router
 from backend.app.api.sessions import router as sessions_router
 from backend.app.config import BackendConfig
+from backend.app.security import SecurityAndBodyLimitASGIMiddleware
 from backend.app.services.orchestrator import AuditOrchestrator
 from backend.app.services.session_sandbox import SessionSandbox
 from backend.app.storage.audit_store import AuditStore
@@ -26,7 +28,6 @@ def _probe_engine_status(env_file) -> tuple[Literal["real", "fallback_stub"], bo
     try:
         from engine import EvidenceAuditEngine
         from engine.config import EngineConfig
-        from contracts.engine_protocol import EvidenceEngineProtocol
 
         eng_cfg = EngineConfig.from_env(env_file=env_file)
         instance = EvidenceAuditEngine(config=eng_cfg)
@@ -56,6 +57,12 @@ def create_app(
         engine=engine,
     )
 
+    # Inner middleware: pre-spool upload byte limit & owner identity cookie minting
+    app.add_middleware(
+        SecurityAndBodyLimitASGIMiddleware,
+        max_upload_bytes=cfg.max_upload_bytes,
+    )
+    # Outermost middleware: CORS headers (covers early 413/403 responses as well)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(cfg.cors_origins),
@@ -66,20 +73,22 @@ def create_app(
 
     @app.exception_handler(HTTPException)
     async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONResponse:
-        detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+        detail = exc.detail if isinstance(exc.detail, str) else jsonable_encoder(exc.detail)
+        message = detail if isinstance(detail, str) else str(detail)
         return JSONResponse(
             status_code=exc.status_code,
-            content={"detail": detail, "message": detail},
+            content={"detail": detail, "message": message},
         )
 
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(
         _request: Request, exc: RequestValidationError
     ) -> JSONResponse:
+        safe_errors = jsonable_encoder(exc.errors())
         return JSONResponse(
             status_code=422,
             content={
-                "detail": exc.errors(),
+                "detail": safe_errors,
                 "message": "请求参数不符合数据契约。",
             },
         )

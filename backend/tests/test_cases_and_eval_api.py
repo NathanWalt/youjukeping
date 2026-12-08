@@ -58,7 +58,8 @@ def test_eval_summary_returns_honest_placeholder_or_real_file(tmp_path: Path) ->
     assert placeholder_resp.status_code == 200
     placeholder = BenchmarkSummary.model_validate(placeholder_resp.json())
     assert placeholder.conditions.evaluated_papers_count == 0
-    assert "尚未运行评测脚本" in placeholder.limitations_note
+    assert "尚未生成评测结果" in placeholder.limitations_note
+    assert "make eval" not in placeholder.limitations_note
 
     sample_payload = placeholder.model_dump()
     sample_payload["conditions"]["evaluated_papers_count"] = 10

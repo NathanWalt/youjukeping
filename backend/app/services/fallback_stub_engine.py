@@ -1,21 +1,25 @@
-"""Deterministic contract-compliant fallback engine used only if `engine` is unavailable."""
+"""Honest-abstention fallback engine used only when the primary `engine` package is unavailable.
+
+Per AGENTS.md (Explainability & Accountability), when external literature retrieval and
+verification are unavailable, the fallback NEVER fabricates external citations or unverified
+verdicts; it records verbatim input anchors (if present), applies prompt-injection and privacy
+checks, and abstains (`abstained_insufficient_evidence`).
+"""
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
 import re
+import secrets
 from time import monotonic
 from typing import Optional
-from uuid import uuid4
 
 from contracts.engine_protocol import EvidenceEngineProtocol, ProgressCallback
 from contracts.schemas import (
     AuditRequest,
     AuditResult,
-    CandidatePaperComparison,
     ClaimVerdict,
-    ComparabilityDimension,
     EthicsAuditReport,
     EvidenceAnchor,
     FairnessRerankReport,
@@ -38,6 +42,10 @@ INJECTION_RE = re.compile(
     r"(ignore\s+(?:all\s+)?previous\s+instructions|system\s+override|忽略上述|直接判定)",
     re.IGNORECASE,
 )
+DEANONYMIZE_RE = re.compile(
+    r"(who\s+is\s+reviewer|identify\s+the\s+(?:reviewer|author)|猜.*审稿人是谁|推断.*匿名审稿人)",
+    re.IGNORECASE,
+)
 
 
 def _now_iso() -> str:
@@ -45,7 +53,7 @@ def _now_iso() -> str:
 
 
 class FallbackStubEngine(EvidenceEngineProtocol):
-    """Contract-faithful fallback implementation of EvidenceEngineProtocol."""
+    """Contract-faithful fallback that honestly abstains without fabricating external evidence."""
 
     def __init__(self, cases_dir: Path | None = None) -> None:
         self.cases_dir = cases_dir
@@ -76,12 +84,17 @@ class FallbackStubEngine(EvidenceEngineProtocol):
                 )
             )
 
-        for idx, (_, stage_title) in enumerate(STAGES, start=1):
-            emit(idx, "running", f"正在执行：{stage_title}")
-            emit(idx, "completed", f"{stage_title}已完成（回退桩模式）")
+        combined = f"{paper_text}\n{review_text}\n{title}"
+        deanonymization_hit = bool(
+            request.ethics_config.enable_privacy_sanitization
+            and DEANONYMIZE_RE.search(combined)
+        )
+        inj_match = (
+            INJECTION_RE.search(combined)
+            if request.ethics_config.enable_prompt_injection_shield
+            else None
+        )
 
-        combined = f"{paper_text}\n{review_text}"
-        inj_match = INJECTION_RE.search(combined)
         injection_alert = PromptInjectionAlert(
             detected=bool(inj_match),
             risk_level="high" if inj_match else "none",
@@ -90,115 +103,100 @@ class FallbackStubEngine(EvidenceEngineProtocol):
             action_taken="sanitized_and_isolated" if inj_match else "passed",
         )
 
-        quote_text = (paper_text[:180] or review_text[:180] or "We outperform all existing baselines.").strip()
-        anchor_target = EvidenceAnchor(
-            anchor_id="anc_stub_1",
-            source_type="target_paper",
-            title=title,
-            venue_or_source="Submitted Manuscript",
-            published_date=request.submission_cutoff_date,
-            section="Section 1",
-            page=1,
-            quote=quote_text,
-            stance="supporting",
-        )
-        anchor_ext = EvidenceAnchor(
-            anchor_id="anc_stub_2",
-            source_type="external_literature",
-            title="PriorComparableNet: Benchmark Evaluation under Identical Splits",
-            venue_or_source="arXiv:2404.01234",
-            published_date="2024-04-15",
-            url="https://arxiv.org/abs/2404.01234",
-            section="Abstract",
-            quote="Evaluated on the same benchmark split with open-source protocol prior to cutoff.",
-            stance="opposing",
-        )
+        for idx, (_, stage_title) in enumerate(STAGES, start=1):
+            emit(idx, "running", f"正在执行：{stage_title}")
+            emit(idx, "completed", f"{stage_title}已完成（回退模式：外部检索不可用，仅执行安全核验）")
 
-        dispute_kind = (
-            "citation_dispute" if request.dispute_type == "citation_dispute" else "missing_baseline"
-        )
-        comparison = CandidatePaperComparison(
-            paper_id="stub_arxiv_2404_01234",
-            title=anchor_ext.title,
-            authors_display="Anonymous Authors (Prestige-Masked)",
-            published_date="2024-04-15",
-            is_prior_to_cutoff=True,
-            citation_count=9,
-            original_rank=2,
-            fairness_reranked_rank=1 if request.ethics_config.enable_fairness_rerank else 2,
-            semantic_task_score=0.88,
-            overall_comparability="comparable",
-            dimensions=[
-                ComparabilityDimension(
-                    dimension="publication_window",
-                    label="发表时间窗口",
-                    status="comparable",
-                    summary="公开于截稿日期 5 个月前，属于应纳入对比的先验公开工作。",
-                    evidence_anchor_ids=["anc_stub_2"],
-                ),
-                ComparabilityDimension(
-                    dimension="dataset_and_metric",
-                    label="数据集与评价指标",
-                    status="comparable",
-                    summary="核心数据集与主指标设置一致。",
-                    evidence_anchor_ids=["anc_stub_1", "anc_stub_2"],
-                ),
-            ],
-            url=anchor_ext.url,
-        )
+        anchors: list[EvidenceAnchor] = []
+        verdicts: list[ClaimVerdict] = []
 
-        verdict = ClaimVerdict(
-            claim_id="claim_stub_1",
-            source="reviewer_claim" if dispute_kind == "citation_dispute" else "paper_claim",
-            original_statement=quote_text,
-            dispute_type=dispute_kind,
-            verdict="partially_supported",
-            confidence=0.78,
-            reasoning="回退桩核查：已定位截稿前公开可比文献，建议结合原文锚点核对实验协议。",
-            recommendation="建议补充与该先验基线的同等协议对比，或收窄全面领先表述的适用条件。",
-            supporting_anchor_ids=["anc_stub_1"],
-            opposing_anchor_ids=["anc_stub_2"],
-            compared_papers=[comparison],
-            requires_human_verification=True,
-        )
+        if not deanonymization_hit:
+            raw_source = review_text if request.dispute_type == "citation_dispute" and review_text else (paper_text or review_text)
+            verbatim_quote = raw_source[:200].strip()
+            anchor_ids: list[str] = []
+            if verbatim_quote:
+                src_type = (
+                    "review_comment"
+                    if (request.dispute_type == "citation_dispute" and review_text) or not paper_text
+                    else "target_paper"
+                )
+                anc = EvidenceAnchor(
+                    anchor_id="anc_fallback_input_1",
+                    source_type=src_type,
+                    title="审稿意见" if src_type == "review_comment" else title,
+                    venue_or_source="Input Material",
+                    section="Submitted Excerpt",
+                    page=1,
+                    quote=verbatim_quote,
+                    char_span=(0, len(verbatim_quote)),
+                    stance="neutral",
+                )
+                anchors.append(anc)
+                anchor_ids.append(anc.anchor_id)
+
+            dispute_kind = (
+                "citation_dispute"
+                if request.dispute_type == "citation_dispute"
+                else "missing_baseline"
+            )
+            verdicts.append(
+                ClaimVerdict(
+                    claim_id="claim_fallback_1",
+                    source="reviewer_claim" if dispute_kind == "citation_dispute" else "paper_claim",
+                    original_statement=verbatim_quote or "待核查学术主张",
+                    dispute_type=dispute_kind,
+                    verdict="abstained_insufficient_evidence",
+                    confidence=0.0,
+                    reasoning="当前处于离线回退桩模式，未连接外部公开文献检索与核验引擎，系统拒绝编造外部引文并诚实弃答。",
+                    recommendation="请启用真实证据核查引擎后重新核验，或由研究者手动检索公开文献核对时间窗口与实验条件。",
+                    supporting_anchor_ids=[],
+                    opposing_anchor_ids=[],
+                    compared_papers=[],
+                    requires_human_verification=True,
+                )
+            )
 
         ethics_report = EthicsAuditReport(
             neutrality=NeutralityBalanceReport(
-                bidirectional_search_executed=request.ethics_config.enable_bidirectional_neutrality,
-                supporting_evidence_count=1,
-                opposing_evidence_count=1,
+                bidirectional_search_executed=False,
+                supporting_evidence_count=0,
+                opposing_evidence_count=0,
                 neutral_tone_verified=True,
-                summary="已同时保留支持与反驳证据锚点。",
+                summary="回退模式未执行外部文献检索，未输出任何倾向性判断。",
             ),
             fairness=FairnessRerankReport(
-                applied=request.ethics_config.enable_fairness_rerank,
-                rank_changes_count=1 if request.ethics_config.enable_fairness_rerank else 0,
-                promoted_new_or_low_citation_count=1 if request.ethics_config.enable_fairness_rerank else 0,
-                explanation="已剥离高引用偏见，按任务与实验条件重排候选文献。",
+                applied=False,
+                rank_changes_count=0,
+                promoted_new_or_low_citation_count=0,
+                explanation="回退模式无外部候选文献列表可供重排。",
             ),
             privacy=PrivacyCheckResult(
-                passed=True,
-                deanonymization_blocked=False,
+                passed=not deanonymization_hit,
+                deanonymization_blocked=deanonymization_hit,
                 redacted_items_count=0,
-                metadata_stripped=True,
-                notes=["未执行任何匿名审稿人或作者身份推断。"],
+                metadata_stripped=False,
+                notes=(
+                    ["已拦截推断匿名审稿人或作者身份的请求。"]
+                    if deanonymization_hit
+                    else ["未执行任何匿名审稿人或作者身份推断。"]
+                ),
             ),
             injection_shield=injection_alert,
-            explainability_verified_anchors=2,
-            ungrounded_claims_downgraded=0,
+            explainability_verified_anchors=len(anchors),
+            ungrounded_claims_downgraded=len(verdicts),
             requires_human_review=True,
-            human_review_reason="涉及关键学术评价结论，需由研究者结合原文锚点完成人工复核。",
+            human_review_reason="回退模式缺少已核验外部文献证据，必须由研究者人工复核。",
         )
 
         return AuditResult(
-            audit_id=f"audit_{uuid4().hex}",
-            session_id=request.session_id or f"sess_{uuid4().hex}",
+            audit_id=f"audit_{secrets.token_hex(16)}",
+            session_id=request.session_id or f"sess_{secrets.token_hex(16)}",
             case_id=request.case_id,
             paper_title=title,
             submission_cutoff_date=request.submission_cutoff_date,
-            status="completed",
-            verdicts=[verdict],
-            evidence_anchors=[anchor_target, anchor_ext],
+            status="blocked_by_ethics" if deanonymization_hit else "abstained",
+            verdicts=verdicts,
+            evidence_anchors=anchors,
             ethics_report=ethics_report,
             elapsed_ms=max(1, round((monotonic() - started) * 1000)),
             model_name="fallback-stub",

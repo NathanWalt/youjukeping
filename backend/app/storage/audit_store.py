@@ -1,10 +1,10 @@
-"""Thread-safe SQLite persistence for human-in-the-loop reviews and ethics guardrail logs."""
+"""Thread-safe SQLite persistence with owner isolation, private file modes, and anonymized logs."""
 
 from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import datetime, timezone
-import json
+import os
 from pathlib import Path
 import sqlite3
 import threading
@@ -28,21 +28,83 @@ class AuditNotFoundError(LookupError):
     """Raised when attempting to review a non-existent audit_id or claim_id."""
 
 
+class AuditOwnershipError(PermissionError):
+    """Raised when a client attempts to read or modify another client's audit/session."""
+
+
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _harden_db_permissions(db_path: Path) -> None:
+    try:
+        os.chmod(db_path.parent, 0o700)
+    except OSError:
+        pass
+    for suffix in ("", "-wal", "-shm"):
+        candidate = Path(f"{db_path}{suffix}")
+        if candidate.exists():
+            try:
+                os.chmod(candidate, 0o600)
+            except OSError:
+                pass
+
+
+def _derive_audit_human_review_status(
+    parsed_result: AuditResult,
+    review_rows: list[tuple[str | None, str]],
+) -> str:
+    """Derive overall audit review status without prematurely marking multi-claim audits approved."""
+    if not review_rows:
+        return "pending"
+
+    required_claims = [
+        v.claim_id for v in parsed_result.verdicts if v.requires_human_verification
+    ]
+    if not required_claims:
+        required_claims = [v.claim_id for v in parsed_result.verdicts]
+
+    audit_wide_action: str | None = None
+    per_claim_action: dict[str, str] = {}
+    for claim_id, action in review_rows:
+        if claim_id is None:
+            audit_wide_action = action
+            for cid in required_claims:
+                per_claim_action[cid] = action
+        else:
+            per_claim_action[claim_id] = action
+
+    if required_claims:
+        if any(cid not in per_claim_action for cid in required_claims):
+            return "pending"
+        effective_actions = [per_claim_action[cid] for cid in required_claims]
+    elif audit_wide_action is not None:
+        effective_actions = [audit_wide_action]
+    else:
+        effective_actions = list(per_claim_action.values())
+
+    if "reject_with_correction" in effective_actions:
+        return "rejected_with_correction"
+    if "supplement_evidence" in effective_actions:
+        return "supplemented"
+    return "approved"
+
+
 class AuditStore:
-    """SQLite store backed by WAL mode and a re-entrant write lock."""
+    """SQLite store backed by WAL mode, 0600 permissions, and owner isolation."""
 
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path.resolve()
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._lock = threading.RLock()
         self._init_schema()
+        _harden_db_permissions(self.db_path)
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
+        if not self.db_path.exists():
+            fd = os.open(str(self.db_path), os.O_WRONLY | os.O_CREAT, 0o600)
+            os.close(fd)
         conn = sqlite3.connect(str(self.db_path), timeout=5.0)
         conn.row_factory = sqlite3.Row
         try:
@@ -55,15 +117,23 @@ class AuditStore:
             raise
         finally:
             conn.close()
+            _harden_db_permissions(self.db_path)
 
     def _init_schema(self) -> None:
         with self._lock, self._connect() as conn:
             conn.execute("PRAGMA journal_mode = WAL;")
             conn.executescript(
                 """
+                CREATE TABLE IF NOT EXISTS session_owners (
+                    session_id TEXT PRIMARY KEY,
+                    owner_hash TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS audit_runs (
                     audit_id TEXT PRIMARY KEY,
                     session_id TEXT NOT NULL,
+                    owner_hash TEXT NOT NULL DEFAULT '',
                     case_id TEXT,
                     paper_title TEXT NOT NULL,
                     status TEXT NOT NULL,
@@ -100,18 +170,65 @@ class AuditStore:
                 """
             )
 
-    def save_audit_result(self, result: AuditResult) -> None:
+    def register_session_owner(self, session_id: str, owner_hash: str) -> None:
+        if not session_id or not owner_hash:
+            return
         with self._lock, self._connect() as conn:
+            existing = conn.execute(
+                "SELECT owner_hash FROM session_owners WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            if existing is not None and existing["owner_hash"] and existing["owner_hash"] != owner_hash:
+                raise AuditOwnershipError("会话标识已被其他客户端绑定。")
             conn.execute(
                 """
-                INSERT OR REPLACE INTO audit_runs (
-                    audit_id, session_id, case_id, paper_title,
+                INSERT OR IGNORE INTO session_owners (session_id, owner_hash, created_at)
+                VALUES (?, ?, ?)
+                """,
+                (session_id, owner_hash, _utc_now_iso()),
+            )
+
+    def get_session_owner(self, session_id: str) -> str | None:
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT owner_hash FROM session_owners WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            if row is not None and row["owner_hash"]:
+                return str(row["owner_hash"])
+            run_row = conn.execute(
+                "SELECT owner_hash FROM audit_runs WHERE session_id = ? LIMIT 1",
+                (session_id,),
+            ).fetchone()
+            if run_row is not None and run_row["owner_hash"]:
+                return str(run_row["owner_hash"])
+            return None
+
+    def save_audit_result(self, result: AuditResult, *, owner_hash: str = "") -> None:
+        with self._lock, self._connect() as conn:
+            if owner_hash and result.session_id:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO session_owners (session_id, owner_hash, created_at)
+                    VALUES (?, ?, ?)
+                    """,
+                    (result.session_id, owner_hash, result.created_at),
+                )
+            conn.execute(
+                """
+                INSERT INTO audit_runs (
+                    audit_id, session_id, owner_hash, case_id, paper_title,
                     status, human_review_status, result_json, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(audit_id) DO UPDATE SET
+                    status = excluded.status,
+                    human_review_status = excluded.human_review_status,
+                    result_json = excluded.result_json
                 """,
                 (
                     result.audit_id,
                     result.session_id,
+                    owner_hash,
                     result.case_id,
                     result.paper_title,
                     result.status,
@@ -207,52 +324,61 @@ class AuditStore:
                 ),
             )
 
-    def get_audit_result(self, audit_id: str) -> AuditResult | None:
+    def get_audit_result(
+        self,
+        audit_id: str,
+        *,
+        requester_owner_hash: str | None = None,
+    ) -> AuditResult | None:
         with self._lock, self._connect() as conn:
             row = conn.execute(
-                "SELECT result_json FROM audit_runs WHERE audit_id = ?",
+                "SELECT owner_hash, result_json FROM audit_runs WHERE audit_id = ?",
                 (audit_id,),
             ).fetchone()
             if row is None:
                 return None
+            if (
+                requester_owner_hash is not None
+                and row["owner_hash"]
+                and row["owner_hash"] != requester_owner_hash
+            ):
+                raise AuditOwnershipError("无权访问其他客户端的核查记录。")
             return AuditResult.model_validate_json(row["result_json"])
 
-    def record_human_action(self, req: HumanReviewActionRequest) -> HumanReviewRecord:
+    def record_human_action(
+        self,
+        req: HumanReviewActionRequest,
+        *,
+        requester_owner_hash: str | None = None,
+    ) -> HumanReviewRecord:
         note = (req.reviewer_note or "").strip()
         if not note:
             raise ValueError("人工复核备注（reviewer_note）不能为空。")
 
-        new_status = ACTION_TO_STATUS[req.action]
         created_at = _utc_now_iso()
         record_id = f"rev_{uuid4().hex}"
 
         with self._lock, self._connect() as conn:
             row = conn.execute(
-                "SELECT session_id, result_json FROM audit_runs WHERE audit_id = ?",
+                "SELECT session_id, owner_hash, result_json FROM audit_runs WHERE audit_id = ?",
                 (req.audit_id,),
             ).fetchone()
             if row is None:
                 raise AuditNotFoundError(f"未找到对应的核查记录：{req.audit_id}")
+            if (
+                requester_owner_hash is not None
+                and row["owner_hash"]
+                and row["owner_hash"] != requester_owner_hash
+            ):
+                raise AuditOwnershipError("无权对其他客户端的核查记录提交复核结论。")
 
             parsed_result = AuditResult.model_validate_json(row["result_json"])
             if req.claim_id:
                 valid_claims = {v.claim_id for v in parsed_result.verdicts}
                 if req.claim_id not in valid_claims:
                     raise AuditNotFoundError(
-                        f"核查记录 {req.audit_id} 中不存在争议项 {req.claim_id}"
+                        f"核查记录中不存在争议项：{req.claim_id}"
                     )
-
-            updated_result = parsed_result.model_copy(
-                update={"human_review_status": new_status}
-            )
-            conn.execute(
-                """
-                UPDATE audit_runs
-                SET human_review_status = ?, result_json = ?
-                WHERE audit_id = ?
-                """,
-                (new_status, updated_result.model_dump_json(), req.audit_id),
-            )
 
             conn.execute(
                 """
@@ -272,6 +398,32 @@ class AuditStore:
                 ),
             )
 
+            all_review_rows = conn.execute(
+                """
+                SELECT claim_id, action
+                FROM human_reviews
+                WHERE audit_id = ?
+                ORDER BY created_at ASC, rowid ASC
+                """,
+                (req.audit_id,),
+            ).fetchall()
+            new_status = _derive_audit_human_review_status(
+                parsed_result,
+                [(r["claim_id"], r["action"]) for r in all_review_rows],
+            )
+
+            updated_result = parsed_result.model_copy(
+                update={"human_review_status": new_status}
+            )
+            conn.execute(
+                """
+                UPDATE audit_runs
+                SET human_review_status = ?, result_json = ?
+                WHERE audit_id = ?
+                """,
+                (new_status, updated_result.model_dump_json(), req.audit_id),
+            )
+
             conn.execute(
                 """
                 INSERT INTO ethics_events (
@@ -283,7 +435,7 @@ class AuditStore:
                     f"human_review_{req.action}",
                     req.audit_id,
                     row["session_id"],
-                    f"用户提交人工复核动作 [{req.action}]，核查单状态更新为 {new_status}。",
+                    f"用户提交人工复核动作 [{req.action}]，当前复核汇总状态为 {new_status}。",
                     created_at,
                 ),
             )
@@ -298,8 +450,26 @@ class AuditStore:
             created_at=created_at,
         )
 
-    def list_human_reviews(self, audit_id: str) -> list[HumanReviewRecord]:
+    def list_human_reviews(
+        self,
+        audit_id: str,
+        *,
+        requester_owner_hash: str | None = None,
+    ) -> list[HumanReviewRecord]:
         with self._lock, self._connect() as conn:
+            audit_row = conn.execute(
+                "SELECT owner_hash FROM audit_runs WHERE audit_id = ?",
+                (audit_id,),
+            ).fetchone()
+            if audit_row is None:
+                raise AuditNotFoundError("未找到对应的核查记录。")
+            if (
+                requester_owner_hash is not None
+                and audit_row["owner_hash"]
+                and audit_row["owner_hash"] != requester_owner_hash
+            ):
+                raise AuditOwnershipError("无权读取其他客户端的人工复核历史。")
+
             rows = conn.execute(
                 """
                 SELECT record_id, audit_id, claim_id, action,
@@ -329,13 +499,33 @@ class AuditStore:
         *,
         limit: int = 50,
         session_id: str | None = None,
+        requester_owner_hash: str | None = None,
     ) -> list[dict]:
+        """Return anonymized ethics events WITHOUT exposing raw audit_id or session_id."""
         bounded_limit = min(200, max(1, limit))
         with self._lock, self._connect() as conn:
             if session_id:
+                owner_row = conn.execute(
+                    "SELECT owner_hash FROM session_owners WHERE session_id = ?",
+                    (session_id,),
+                ).fetchone()
+                recorded_owner = owner_row["owner_hash"] if owner_row is not None else ""
+                if not recorded_owner:
+                    run_row = conn.execute(
+                        "SELECT owner_hash FROM audit_runs WHERE session_id = ? LIMIT 1",
+                        (session_id,),
+                    ).fetchone()
+                    recorded_owner = run_row["owner_hash"] if run_row is not None else ""
+                if (
+                    requester_owner_hash is not None
+                    and recorded_owner
+                    and recorded_owner != requester_owner_hash
+                ):
+                    raise AuditOwnershipError("无权筛选查看其他客户端会话的伦理日志。")
+
                 rows = conn.execute(
                     """
-                    SELECT event_id, event_type, audit_id, session_id, summary, created_at
+                    SELECT event_id, event_type, summary, created_at
                     FROM ethics_events
                     WHERE session_id = ?
                     ORDER BY created_at DESC, rowid DESC
@@ -346,7 +536,7 @@ class AuditStore:
             else:
                 rows = conn.execute(
                     """
-                    SELECT event_id, event_type, audit_id, session_id, summary, created_at
+                    SELECT event_id, event_type, summary, created_at
                     FROM ethics_events
                     ORDER BY created_at DESC, rowid DESC
                     LIMIT ?
@@ -358,8 +548,6 @@ class AuditStore:
             {
                 "event_id": row["event_id"],
                 "event_type": row["event_type"],
-                "audit_id": row["audit_id"],
-                "session_id": row["session_id"],
                 "summary": row["summary"],
                 "created_at": row["created_at"],
             }

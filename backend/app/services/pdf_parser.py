@@ -1,12 +1,17 @@
-"""PyMuPDF text extraction and privacy-identifying metadata stripping."""
+"""PyMuPDF text extraction and privacy-identifying metadata stripping.
+
+All MuPDF operations execute exclusively on a single dedicated worker thread
+because MuPDF/PyMuPDF is not thread-safe across concurrent threads.
+"""
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 import re
 
-import fitz
+import pymupdf as fitz
 
 SENSITIVE_METADATA_KEYS = (
     "author",
@@ -22,6 +27,9 @@ GENERIC_TITLE_PATTERNS = re.compile(
     r"^(untitled|microsoft word|latex|arxiv|document|paper|submission|main\.tex)$",
     re.IGNORECASE,
 )
+
+# Dedicated single-thread executor guaranteeing strict thread affinity & serialization for MuPDF.
+_MUPDF_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pymupdf-worker")
 
 
 class PdfParseError(ValueError):
@@ -68,7 +76,9 @@ def _infer_title(meta_title: str, first_page_text: str, fallback_filename: str) 
         if len(line) < 6 or len(line) > 220:
             continue
         lower = line.lower()
-        if lower.startswith(("under review as a conference paper", "anonymous authors", "abstract", "page ")):
+        if lower.startswith(
+            ("under review as a conference paper", "anonymous authors", "abstract", "page ")
+        ):
             continue
         return line
 
@@ -76,8 +86,34 @@ def _infer_title(meta_title: str, first_page_text: str, fallback_filename: str) 
     return stem[:240] if stem else "未命名上传论文"
 
 
-def strip_pdf_privacy_metadata(pdf_bytes: bytes) -> tuple[bytes, dict]:
-    """Remove author, creator, producer, timestamps, and XMP metadata from PDF bytes."""
+def _collect_custom_info_keys(doc: fitz.Document) -> list[str]:
+    try:
+        trailer = doc.pdf_trailer() or ""
+        match = re.search(r"/Info\s+(\d+)\s+0\s+R", trailer)
+        if not match:
+            return []
+        info_xref = int(match.group(1))
+        standard_upper = {
+            "TITLE",
+            "AUTHOR",
+            "SUBJECT",
+            "KEYWORDS",
+            "CREATOR",
+            "PRODUCER",
+            "CREATIONDATE",
+            "MODDATE",
+            "TRAPPED",
+        }
+        custom: list[str] = []
+        for key in doc.xref_get_keys(info_xref):
+            if key.upper() not in standard_upper:
+                custom.append(f"custom:{key}")
+        return custom
+    except Exception:
+        return []
+
+
+def _strip_pdf_privacy_metadata_impl(pdf_bytes: bytes) -> tuple[bytes, dict]:
     if not pdf_bytes or not pdf_bytes.lstrip().startswith(b"%PDF-"):
         raise PdfParseError("上传文件不是有效的 PDF 格式。")
 
@@ -97,33 +133,25 @@ def strip_pdf_privacy_metadata(pdf_bytes: bytes) -> tuple[bytes, dict]:
             if val:
                 stripped_fields.append(key)
 
+        stripped_fields.extend(_collect_custom_info_keys(doc))
+
         try:
             xml_meta = doc.get_xml_metadata() or ""
         except Exception:
             xml_meta = ""
-        had_xml = bool(xml_meta.strip())
-        if had_xml:
+        if xml_meta.strip():
             stripped_fields.append("xmp_xml")
 
         safe_title = (original_meta.get("title") or "").strip()
-        doc.set_metadata(
-            {
-                "title": safe_title,
-                "author": "",
-                "subject": "",
-                "keywords": "",
-                "creator": "",
-                "producer": "",
-                "creationDate": "",
-                "modDate": "",
-            }
-        )
+        # Reset the entire /Info dictionary first so arbitrary custom keys (e.g. /AuthorEmail) are removed.
+        doc.set_metadata({})
+        if safe_title:
+            doc.set_metadata({"title": safe_title})
         try:
             doc.del_xml_metadata()
         except Exception:
             pass
 
-        # garbage=4 compacts and purges orphaned metadata objects from the binary stream.
         sanitized_bytes = doc.tobytes(garbage=4, deflate=True, clean=True)
         return sanitized_bytes, {
             "metadata_stripped": True,
@@ -133,13 +161,17 @@ def strip_pdf_privacy_metadata(pdf_bytes: bytes) -> tuple[bytes, dict]:
         doc.close()
 
 
-def parse_and_sanitize_pdf(
+def strip_pdf_privacy_metadata(pdf_bytes: bytes) -> tuple[bytes, dict]:
+    """Remove standard, custom /Info, and XMP metadata on the dedicated MuPDF worker."""
+    return _MUPDF_EXECUTOR.submit(_strip_pdf_privacy_metadata_impl, pdf_bytes).result()
+
+
+def _parse_and_sanitize_pdf_impl(
     pdf_bytes: bytes,
     fallback_filename: str = "",
     max_pages: int = 200,
 ) -> ParsedPdfDocument:
-    """Extract structured page-indexed text and strip privacy metadata in one pass."""
-    sanitized_bytes, strip_summary = strip_pdf_privacy_metadata(pdf_bytes)
+    sanitized_bytes, strip_summary = _strip_pdf_privacy_metadata_impl(pdf_bytes)
 
     try:
         doc = fitz.open(stream=sanitized_bytes, filetype="pdf")
@@ -176,7 +208,7 @@ def parse_and_sanitize_pdf(
                 )
             )
             chunks.append(page_block)
-            cursor = end + 2  # joined by "\n\n"
+            cursor = end + 2
 
         if not first_non_empty_page_text:
             raise PdfParseError(
@@ -196,3 +228,17 @@ def parse_and_sanitize_pdf(
         )
     finally:
         doc.close()
+
+
+def parse_and_sanitize_pdf(
+    pdf_bytes: bytes,
+    fallback_filename: str = "",
+    max_pages: int = 200,
+) -> ParsedPdfDocument:
+    """Extract structured page-indexed text and strip metadata on the serialized MuPDF thread."""
+    return _MUPDF_EXECUTOR.submit(
+        _parse_and_sanitize_pdf_impl,
+        pdf_bytes,
+        fallback_filename,
+        max_pages,
+    ).result()

@@ -2,26 +2,39 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date
 import re
+import secrets
 from typing import Literal, Optional
 
 from contracts.engine_protocol import EvidenceEngineProtocol, ProgressCallback
 from contracts.schemas import AuditRequest, AuditResult
 from backend.app.config import BackendConfig
+from backend.app.services.case_catalog import CaseCatalogError, resolve_preset_case
 from backend.app.services.fallback_stub_engine import FallbackStubEngine
-from backend.app.services.session_sandbox import InvalidSessionIdError, SessionSandbox
+from backend.app.services.session_sandbox import (
+    InvalidSessionIdError,
+    SessionOwnershipError,
+    SessionSandbox,
+)
 
-CASE_ID_RE = re.compile(r"^case_[A-Za-z0-9_-]+$")
 ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 class AuditInputError(ValueError):
-    """Typed client error mapped to clean 400/404/422 HTTP responses."""
+    """Typed client error mapped to clean 400/403/404/422 HTTP responses."""
 
     def __init__(self, message: str, status_code: int = 422) -> None:
         super().__init__(message)
         self.status_code = status_code
+
+
+@dataclass(frozen=True)
+class PreparedAuditPlan:
+    engine_request: AuditRequest
+    public_case_id: str | None
+    hydrated_from_stripped_upload: bool
 
 
 class AuditOrchestrator:
@@ -62,14 +75,25 @@ class AuditOrchestrator:
         except Exception:
             pass
 
-        return FallbackStubEngine(cases_dir=self.config.cases_dir), "fallback_stub", False, "fallback-stub"
+        return (
+            FallbackStubEngine(cases_dir=self.config.cases_dir),
+            "fallback_stub",
+            False,
+            "fallback-stub",
+        )
 
     def health_snapshot(self) -> tuple[Literal["real", "fallback_stub"], bool, str]:
         _, mode, online, model_name = self._build_active_engine()
         return mode, online, model_name
 
-    def prepare_request(self, request: AuditRequest) -> AuditRequest:
-        """Validate cutoff/case_id and hydrate uploaded session text when needed."""
+    def prepare_plan(
+        self,
+        request: AuditRequest,
+        *,
+        requester_owner_hash: str | None = None,
+        known_session_owner: str | None = None,
+    ) -> PreparedAuditPlan:
+        """Validate inputs, enforce session ownership, and hydrate preset/upload payloads."""
         cutoff = (request.submission_cutoff_date or "").strip()
         if not ISO_DATE_RE.fullmatch(cutoff):
             raise AuditInputError("投稿截止日期格式应为 YYYY-MM-DD。", status_code=422)
@@ -78,27 +102,65 @@ class AuditOrchestrator:
         except ValueError as exc:
             raise AuditInputError("投稿截止日期不是合法的日历日期。", status_code=422) from exc
 
+        updates: dict = {}
+        public_case_id: str | None = None
+
         if request.case_id is not None:
             cid = request.case_id.strip()
-            if not CASE_ID_RE.fullmatch(cid):
-                raise AuditInputError("无效的演示案例 ID 格式。", status_code=400)
-            case_file = self.config.cases_dir / f"{cid}.json"
-            if not case_file.is_file():
-                raise AuditInputError(f"未找到指定的公开演示案例：{cid}", status_code=404)
-
-        updates: dict = {}
-        if request.session_id:
             try:
-                stored = self.sandbox.load_session(request.session_id)
+                resolved_case = resolve_preset_case(self.config.cases_dir, cid)
+            except CaseCatalogError as exc:
+                raise AuditInputError(str(exc), status_code=exc.status_code) from exc
+
+            public_case_id = resolved_case.detail.case_id
+            if not resolved_case.on_disk:
+                # Hydrate in-memory fallback case so engines without an on-disk file still succeed
+                updates["case_id"] = None
+                if not (request.paper_title and request.paper_title.strip()):
+                    updates["paper_title"] = resolved_case.detail.title
+                if request.paper_text is None:
+                    updates["paper_text"] = resolved_case.detail.paper_excerpt
+                if request.review_text is None:
+                    updates["review_text"] = resolved_case.detail.review_excerpt
+                if "submission_cutoff_date" not in request.model_fields_set:
+                    updates["submission_cutoff_date"] = (
+                        resolved_case.detail.submission_cutoff_date
+                    )
+
+        hydrated_from_stripped_upload = False
+        if request.session_id:
+            if (
+                known_session_owner
+                and requester_owner_hash is not None
+                and known_session_owner != requester_owner_hash
+            ):
+                raise AuditInputError("无权使用其他客户端的会话标识执行核查。", status_code=403)
+            try:
+                stored = self.sandbox.load_session(
+                    request.session_id,
+                    requester_owner_hash=requester_owner_hash,
+                )
             except InvalidSessionIdError as exc:
                 raise AuditInputError(str(exc), status_code=400) from exc
+            except SessionOwnershipError as exc:
+                raise AuditInputError(str(exc), status_code=403) from exc
+
             if stored is not None:
-                if not (request.paper_text and request.paper_text.strip()):
+                used_uploaded_doc = False
+                if not (request.paper_text and request.paper_text.strip()) and not public_case_id:
                     updates["paper_text"] = stored.extracted_text
-                if not (request.paper_title and request.paper_title.strip()):
+                    used_uploaded_doc = True
+                elif request.paper_text == stored.extracted_text:
+                    used_uploaded_doc = True
+                if not (request.paper_title and request.paper_title.strip()) and not public_case_id:
                     updates["paper_title"] = stored.paper_title
-                if request.review_text is None and stored.review_text:
+                if request.review_text is None and stored.review_text and not public_case_id:
                     updates["review_text"] = stored.review_text
+                if used_uploaded_doc and stored.metadata_stripped:
+                    hydrated_from_stripped_upload = True
+            elif known_session_owner is None and requester_owner_hash is not None:
+                # Reject arbitrary caller-chosen session IDs that were never issued by the server
+                updates["session_id"] = f"sess_{secrets.token_hex(16)}"
 
         hydrated = request.model_copy(update=updates) if updates else request
 
@@ -111,20 +173,75 @@ class AuditOrchestrator:
                 status_code=422,
             )
 
-        return hydrated
+        return PreparedAuditPlan(
+            engine_request=hydrated,
+            public_case_id=public_case_id,
+            hydrated_from_stripped_upload=hydrated_from_stripped_upload,
+        )
 
-    def run_audit(
+    def prepare_request(
         self,
         request: AuditRequest,
+        *,
+        requester_owner_hash: str | None = None,
+        known_session_owner: str | None = None,
+    ) -> AuditRequest:
+        return self.prepare_plan(
+            request,
+            requester_owner_hash=requester_owner_hash,
+            known_session_owner=known_session_owner,
+        ).engine_request
+
+    def execute_plan(
+        self,
+        plan: PreparedAuditPlan,
         on_progress: Optional[ProgressCallback] = None,
     ) -> AuditResult:
-        hydrated = self.prepare_request(request)
         engine_instance, _, _, _ = self._build_active_engine()
         try:
-            return engine_instance.run_audit(hydrated, on_progress=on_progress)
+            result = engine_instance.run_audit(
+                plan.engine_request, on_progress=on_progress
+            )
         except AuditInputError:
             raise
         except ValueError as exc:
             msg = str(exc)
             status = 404 if "找不到" in msg else 400
             raise AuditInputError(msg, status_code=status) from exc
+
+        result_updates: dict = {}
+        if plan.public_case_id and result.case_id != plan.public_case_id:
+            result_updates["case_id"] = plan.public_case_id
+
+        if (
+            plan.hydrated_from_stripped_upload
+            and not result.ethics_report.privacy.metadata_stripped
+        ):
+            priv = result.ethics_report.privacy
+            note = "上传 PDF 已在会话沙箱完成文档与 XMP 隐私元数据剥离。"
+            updated_notes = list(priv.notes) if note not in priv.notes else list(priv.notes)
+            if note not in updated_notes:
+                updated_notes.append(note)
+            updated_privacy = priv.model_copy(
+                update={"metadata_stripped": True, "notes": updated_notes}
+            )
+            result_updates["ethics_report"] = result.ethics_report.model_copy(
+                update={"privacy": updated_privacy}
+            )
+
+        return result.model_copy(update=result_updates) if result_updates else result
+
+    def run_audit(
+        self,
+        request: AuditRequest,
+        on_progress: Optional[ProgressCallback] = None,
+        *,
+        requester_owner_hash: str | None = None,
+        known_session_owner: str | None = None,
+    ) -> AuditResult:
+        plan = self.prepare_plan(
+            request,
+            requester_owner_hash=requester_owner_hash,
+            known_session_owner=known_session_owner,
+        )
+        return self.execute_plan(plan, on_progress=on_progress)

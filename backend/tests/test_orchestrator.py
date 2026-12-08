@@ -67,7 +67,11 @@ def test_orchestrator_hydrates_uploaded_session_and_supports_fallback_stub(
 
     result = orchestrator.run_audit(AuditRequest(session_id=stored.session_id))
     assert result.paper_title == "Hydrated Session Paper"
+    assert result.status == "abstained"
+    assert result.verdicts[0].verdict == "abstained_insufficient_evidence"
+    assert result.verdicts[0].compared_papers == []
     assert result.ethics_report.injection_shield.detected is True
+    assert result.ethics_report.privacy.metadata_stripped is True
 
 
 def test_orchestrator_rejects_empty_input_and_missing_case(tmp_path: Path) -> None:
