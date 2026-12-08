@@ -23,7 +23,9 @@ class EngineConfig:
     max_tokens: int = 24576
     thinking_mode: str | None = None
     retries: int = 1
-    cache_dir: Path = field(default_factory=lambda: Path.home() / ".cache" / "youjukeping")
+    cache_dir: Path = field(
+        default_factory=lambda: Path(os.environ.get("ENGINE_CACHE_DIR") or (Path.home() / ".cache" / "youjukeping"))
+    )
     offline: bool = False
 
     def __post_init__(self):

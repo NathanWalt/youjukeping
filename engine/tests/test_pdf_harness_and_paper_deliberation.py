@@ -412,3 +412,78 @@ def test_recheck_does_not_veto_freshly_verified_supported_verdict(tmp_path):
     assert res.verdicts[0].verdict == "supported"
     assert res.verdicts[0].confidence == 0.91
 
+
+def test_word_boundary_quote_clipping_and_citation_focus_excludes_paper_claims():
+    from engine.ethics.evidence_locator import resolve_verbatim_span
+    from engine.synthesis import _clip_quote
+
+    # Construct a >640 char abstract where index 640 falls inside the word "performance"
+    prefix = "A " * 318  # 636 chars
+    long_abstract = prefix + "performance improves across zero-shot benchmarks."
+    assert long_abstract[636:647] == "performance"
+    clipped = _clip_quote(long_abstract, 640)
+    assert not clipped.endswith("perf")
+    assert resolve_verbatim_span(clipped, long_abstract) == (0, len(clipped))
+
+    # LLM mislabeling a paper_claim as citation_dispute must not leak into citation_dispute-only audits
+    paper = "Lotus-G outperforms all other methods on zero-shot depth estimation."
+    review = "They should be discussed in particular [Garcia et al., 2024]."
+    payload = {
+        "profile": {"tasks": ["dense prediction"]},
+        "claims": [
+            {
+                "source": "paper_claim",
+                "dispute_type": "citation_dispute",
+                "quote": paper,
+                "targets": [],
+            },
+            {
+                "source": "reviewer_claim",
+                "dispute_type": "citation_dispute",
+                "quote": review,
+                "targets": ["Garcia et al., 2024", "Stable Diffusion"],
+            },
+        ],
+    }
+    client = StructuredClient(
+        EngineConfig(api_key="test"),
+        httpx.MockTransport(lambda _: httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(payload)}}]})),
+    )
+    extracted = extract_claims(paper, review, "citation_dispute", client).value
+    assert [c.source for c in extracted.claims] == ["reviewer_claim"]
+    assert extracted.claims[0].targets == ["Garcia et al., 2024"]
+
+    # Mixed-case titles starting with a lowercase letter (e.g. nnU-Net) remain extractable while scare-quotes ("prior art") are skipped
+    from engine.claim_extractor import requested_works
+    from engine.retriever import AcademicRetriever, Literature, Passage, deduplicate
+
+    rw = requested_works('The authors omit "nnU-Net: a self-configuring method" and clarify it is not "prior art".')
+    assert rw == ["nnU-Net: a self-configuring method"]
+
+    # Merging a live v2 record with a cached arXiv v1 snapshot replaces passages and URL atomically
+    v2 = Literature(
+        paper_id="arxiv:2401.00009",
+        title="Early Snapshot Paper",
+        published_date="2024-01-10",
+        url="https://arxiv.org/abs/2401.00009v2",
+        source="arXiv",
+        passages=[Passage(text="Post-cutoff v2 abstract revision.", available_on="2025-02-01")],
+    )
+    v1 = Literature(
+        paper_id="arxiv:2401.00009",
+        title="Early Snapshot Paper",
+        published_date="2024-01-10",
+        url="https://arxiv.org/abs/2401.00009v1",
+        source="arXiv v1",
+        passages=[Passage(text="Original pre-cutoff v1 abstract.")],
+    )
+    merged_v = deduplicate([v2, v1])[0]
+    assert merged_v.source == "arXiv v1" and merged_v.url.endswith("v1")
+    assert merged_v.passages[0].text == "Original pre-cutoff v1 abstract."
+
+    # Topic search without named_works strictly respects caller's limit=1
+    ret = AcademicRetriever(EngineConfig(offline=True))
+    assert len(ret.search(["KV cache compression"], limit=1)) == 1
+
+
+

@@ -48,19 +48,29 @@ TERMS = {
         "machine translation": r"machine translation|机器翻译",
         "mathematical reasoning": r"math(?:ematical)? reasoning|数学推理",
         "video generation": r"video generation|视频生成",
+        "personalized text-to-image generation": r"personaliz(?:ed|ing) (?:text-to-image|T2I)|customized im-?\s*ages|subject-driven generation",
+        "dense prediction": r"dense (?:geometry )?prediction|monocular depth estimation|surface normal estimation",
+        "federated learning with pre-trained models": r"federated learning.{0,60}pre-trained|training-free.{0,40}federated",
     },
     "datasets": {k: rf"(?<![A-Za-z0-9_-]){re.escape(k)}(?![A-Za-z0-9_-])" for k in
-                 ("LongBench", "GSM8K", "MATH", "ImageNet", "CIFAR-10", "CIFAR-100",
+                 ("LongBench", "GSM8K", "MATH", "ImageNet", "ImageNet-V2", "ImageNet-R", "CIFAR-10", "CIFAR-100",
+                  "CIFAR100", "CUB200", "NYUv2", "KITTI", "ScanNet", "ETH3D",
                   "HotpotQA", "RULER", "WikiText-2", "MMLU", "SQuAD", "HumanEval", "COCO")},
-    "metrics": {"F1": r"(?<![A-Za-z])F[- ]?1(?!\d)", "accuracy": r"\baccuracy\b|准确率",
+    "metrics": {"F1": r"(?<![A-Za-z])F[- ]?1(?!\d)", "accuracy": r"\baccuracy\b|\bAcc\b|准确率",
                 "perplexity": r"perplexity|困惑度", "ROUGE-L": r"rouge[- ]?l",
                 "exact match": r"exact match|精确匹配", "BLEU": r"\bBLEU\b",
+                "FID": r"\bFID\b", "CLIP-I": r"\bCLIP-I\b", "DINO": r"\bDINO\b", "AbsRel": r"\bAbsRel\b",
+                "communication cost (MB)": r"communication cost",
                 "pass@1": r"pass@1", "human preference": r"human preference|人类偏好"},
     "protocols": {"training-free": r"(?:training|fine[- ]tuning)[- ]free|without (?:any |additional )?(?:(?:re)?training|fine[- ]tuning)|免训练|无需训练|无需微调",
                   "fine-tuning": r"(?<!without )(?<!without any )\bfine[- ]tun(?:e|ed|ing)\b(?![- ]free)|(?<!无需)微调",
-                  "zero-shot": r"zero[- ]shot|零样本", "few-shot": r"few[- ]shot|少样本"},
+                  "zero-shot": r"zero[- ]shot|零样本", "few-shot": r"few[- ]shot|少样本",
+                  "Stable Diffusion": r"Stable Diffusion"},
     "methods": {"token eviction": r"token eviction|token 淘汰",
-                "reinforcement learning from human feedback": r"reinforcement learning from human feedback|\bRLHF\b|人类反馈强化学习"},
+                "reinforcement learning from human feedback": r"reinforcement learning from human feedback|\bRLHF\b|人类反馈强化学习",
+                "prompt distribution learning": r"prompt distributions?",
+                "single-step dense adaptation": r"directly predict annotations|x0[- ]prediction",
+                "covariance estimation from class means": r"global class covariance"},
 }
 LABELS = {"tasks": "research task|task|研究任务|任务", "datasets": "datasets?|数据集",
           "metrics": "metrics?|指标", "protocols": "protocol|实验协议|训练协议",
@@ -115,7 +125,7 @@ GENERIC_SETUP_NAMES = {
     "vgg", "vgg-16", "vgg-19", "vit", "vit-b", "vit-b/16", "vit-l/14",
     "mobilenet", "mobilenetv2", "squeezenet", "densenet", "convnext",
     "fedavg", "fedadam", "fedprox", "fedopt", "sgd", "adam", "adamw", "lora",
-    "nerf", "clip", "imagenet", "imagenet-1k", "imagenet-v2", "imagenet-a", "imagenet-r",
+    "nerf", "clip", "stable diffusion", "imagenet", "imagenet-1k", "imagenet-v2", "imagenet-a", "imagenet-r",
     "cifar", "cifar10", "cifar-10", "cifar100", "cifar-100", "nuplan", "coco", "longbench",
 }
 BASELINE_INVENTORY_RE = re.compile(
@@ -236,7 +246,11 @@ def profile_from_text(text: str) -> StudyProfile:
             values.extend(re.split(r"\s*(?:[,，、;；]|\band\b|以及)\s*", match[1], flags=re.I))
         if name == "baselines":
             for match in re.finditer(r"(?:we compare (?:against|with)|we use as baselines?)\s+([^.;\n]+)", body, re.I):
-                values.extend(re.split(r",| and ", match[1]))
+                tail = re.split(r"\bincluding\b|\bsuch as\b", match[1], flags=re.I)[-1]
+                for item in re.split(r",| and ", tail):
+                    cleaned_item = re.sub(r"\s*\[\d+(?:,\s*\d+)*\]\s*", "", item).strip()
+                    if cleaned_item:
+                        values.append(cleaned_item)
         fields[name] = unique(v for v in values if len(v.strip()) <= 100)
     return StudyProfile(**fields)
 
@@ -316,6 +330,17 @@ def _is_generic_setup_target(term: str, quote: str) -> bool:
     return not bool(re.search(rf'["“《]{re.escape(term.strip())}["”》]', quote))
 
 
+def _is_third_party_baseline_observation(quote: str, baselines: list[str]) -> bool:
+    if re.search(r"\b(?:our|ours|proposed|this (?:paper|work))\b|本文|我们的方法", quote, re.I):
+        return False
+    if not re.match(r"^\s*we\s+(?:observe|note|find|see)\s+that\b", quote, re.I):
+        return False
+    folded = quote.casefold()
+    mentioned = sum(1 for b in baselines if len(b.strip()) >= 4 and b.strip().casefold() in folded)
+    cited_acronyms = sum(len(v) for v in bibliography_aliases(quote).values())
+    return max(mentioned, cited_acronyms) >= 2
+
+
 def _is_baseline_inventory(quote: str) -> bool:
     return (
         bool(BASELINE_INVENTORY_RE.match(quote))
@@ -343,8 +368,16 @@ def requested_works(sentence: str) -> list[str]:
     titles = []
     for match in re.finditer(r'[“"《]([^”"》\n]{2,200})[”"》]', sentence):
         prefix = sentence[max(0, match.start() - 80):match.start()]
-        if re.search(r"cit(?:e|ing)|omits?|compar(?:e|ison)|such as|e\.?g\.?|引用|遗漏|比较|《$", prefix, re.I) or match[0][0] == "《":
-            titles.append(match[1])
+        wide_prefix = sentence[max(0, match.start() - 180):match.start()]
+        coordinated = bool(re.search(r'[”"》]\s*(?:,?\s*(?:and|or)|,|、)\s*$', prefix, re.I))
+        cue_pat = (
+            r"cit(?:e|ing)|omits?|compar(?:e|ison)|such as|(?:studies|works|methods) like|"
+            r"discussed in|considered in|particular|e\.?g\.?|引用|遗漏|比较|《$"
+        )
+        if re.search(cue_pat, wide_prefix if coordinated else prefix, re.I) or match[0][0] == "《":
+            cleaned_title = match[1].strip().rstrip(".,;")
+            if cleaned_title and not (cleaned_title.isascii() and cleaned_title.islower()):
+                titles.append(cleaned_title)
     titles.extend(m[0] for m in re.finditer(
         r"\b[A-Z][\w'-]+(?: et al\.?,?\s*\(?(?:19|20)\d{2}\)?|,\s*(?:19|20)\d{2}\b)", sentence))
     # Inline numbered bibliographies carry titles; bare [1, 2] markers do not name works.
@@ -389,10 +422,15 @@ def _valid_local_paper_claim(quote: str) -> bool:
 
 
 def extract_local(paper: str, review: str, focus: DisputeType) -> Extraction:
+    prof = profile_from_text(paper)
     claims = []
     if focus != "citation_dispute":
         for quote, section in passages(paper):
-            if SUPERIORITY.search(quote) and _valid_local_paper_claim(quote):
+            if (
+                SUPERIORITY.search(quote)
+                and _valid_local_paper_claim(quote)
+                and not _is_third_party_baseline_observation(quote, prof.baselines)
+            ):
                 claims.append(DisputedClaim(source="paper_claim", dispute_type="missing_baseline",
                                             quote=quote, section=section))
     if focus == "comprehensive":
@@ -414,7 +452,7 @@ def extract_local(paper: str, review: str, focus: DisputeType) -> Extraction:
                 continue
             claims.append(DisputedClaim(source="reviewer_claim", dispute_type=focus, quote=quote,
                                         targets=requested_works(quote), reason=quote))
-    return Extraction(profile=profile_from_text(paper), claims=claims)
+    return Extraction(profile=prof, claims=claims)
 
 
 EXTRACT_INSTRUCTION = (
@@ -422,6 +460,9 @@ EXTRACT_INSTRUCTION = (
     "complete verbatim sentence from the text (never extract table formatting notes such as bold/underline "
     "legends, third-party background descriptions, or routine baseline inventory sentences like 'We compare "
     "with four baselines...'). "
+    "Every paper_claim MUST assert a property, advantage, or result of the authors' OWN proposed method "
+    "(never extract a background observation merely comparing two prior baselines against each other, such "
+    "as 'We observe that Baseline A outperforms Baseline B'). "
     "In profile, extract the paper's true primary research tasks, datasets, metrics, protocols, core methods, "
     "theories, and compared baselines using exact terms present in the paper body. "
     "For each reviewer concern keep its rationale, qualifications and references together as one canonical "
@@ -527,10 +568,16 @@ def extract_claims(paper: str, review: str, focus: DisputeType, client: Structur
             setattr(profile, field, unique([*grounded, *getattr(profile, field)]))
 
     def _ground_claim(claim: DisputedClaim) -> DisputedClaim | None:
+        if claim.source == "paper_claim" and claim.dispute_type == "citation_dispute":
+            claim = claim.model_copy(update={"dispute_type": "missing_baseline"})
         source = paper if claim.source == "paper_claim" else review
         if not source or focus not in ("comprehensive", claim.dispute_type):
             return None
-        if claim.source == "paper_claim" and (TABLE_NOISE.search(claim.quote) or _is_baseline_inventory(claim.quote)):
+        if claim.source == "paper_claim" and (
+            TABLE_NOISE.search(claim.quote)
+            or _is_baseline_inventory(claim.quote)
+            or _is_third_party_baseline_observation(claim.quote, profile.baselines)
+        ):
             return None
         if claim.quote not in source:
             span = resolve_verbatim_span(claim.quote, source)
@@ -557,7 +604,7 @@ def extract_claims(paper: str, review: str, focus: DisputeType, client: Structur
 
     grounded_model_claims = [g for c in result.value.claims if (g := _ground_claim(c)) is not None]
     model_paper_claims = _deduplicate_paper_claims([c for c in grounded_model_claims if c.source == "paper_claim"])
-    paper_cap = 2 if review.strip() else 5
+    paper_cap = 3 if review.strip() else 5
     selected_paper_claims = (
         model_paper_claims[:paper_cap]
         if model_paper_claims
@@ -575,15 +622,18 @@ def extract_claims(paper: str, review: str, focus: DisputeType, client: Structur
         inferred_targets = requested_works(checked.quote) if checked.source == "reviewer_claim" else []
         targets = unique([
             *(
-                t for t in checked.targets
-                if t.strip()
-                and t.casefold() in checked.quote.casefold()
-                and not _is_generic_setup_target(t, checked.quote)
+                cleaned_t
+                for t in checked.targets
+                if (cleaned_t := t.strip().rstrip(".,;"))
+                and cleaned_t.casefold() in checked.quote.casefold()
+                and not _is_generic_setup_target(cleaned_t, checked.quote)
             ),
             *(
-                t for t in inferred_targets
-                if t.casefold() in checked.quote.casefold()
-                and not _is_generic_setup_target(t, checked.quote)
+                cleaned_t
+                for t in inferred_targets
+                if (cleaned_t := t.strip().rstrip(".,;"))
+                and cleaned_t.casefold() in checked.quote.casefold()
+                and not _is_generic_setup_target(cleaned_t, checked.quote)
             ),
         ])
         if key in claims:

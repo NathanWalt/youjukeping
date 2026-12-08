@@ -36,7 +36,7 @@ def test_two_sources_merge_and_durable_cache(tmp_path):
 
 
 def test_public_snapshot_and_rate_limit(tmp_path):
-    offline = AcademicRetriever(EngineConfig())
+    offline = AcademicRetriever(EngineConfig(cache_dir=tmp_path / "snap"))
     results = offline.search(["SnapKV"])
     assert results[0].paper_id == "arxiv:2404.14469"
     assert results[0].published_date == "2024-04-22" and results[0].citation_source

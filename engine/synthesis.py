@@ -11,6 +11,14 @@ from .ethics.evidence_locator import SourceText, source_key
 from .retriever import Literature, names_work, title_key, words
 
 
+def _clip_quote(text: str, limit: int = 640) -> str:
+    cleaned = text.strip()
+    if len(cleaned) <= limit:
+        return cleaned
+    cut = cleaned[:limit].rsplit(" ", 1)[0].strip()
+    return cut or cleaned[:limit].strip()
+
+
 @dataclass
 class EvidenceBook:
     sources: dict = field(default_factory=dict)
@@ -39,13 +47,13 @@ class EvidenceBook:
             anchor = EvidenceAnchor(
                 anchor_id=f"A{len(self.anchors) + 1}", source_type="external_literature", title=paper.title,
                 venue_or_source=paper.source, published_date=paper.published_date, url=p.url or paper.url,
-                section=p.section, quote=p.text[:640].strip(), stance=stance,
+                section=p.section, quote=_clip_quote(p.text, 640), stance=stance,
             )
             # The coordinate system for a section URL is its collected source passages in order.
             key = source_key(anchor)
             if key not in self.sources:
                 source = "\n\n".join(x.text for x in paper.passages if (x.url or paper.url) == anchor.url)
-                self.sources[key] = SourceText(source, source, p.section)
+                self.sources[key] = SourceText(source, source)
             ids.append(self.add(anchor))
         return ids
 
@@ -58,8 +66,25 @@ class EvidenceBook:
         return [target_id, candidate_id]
 
 
-WORK_DEMAND = re.compile(r"\b(?:omit\w*|missing|overlook\w*|lack\w*|neglect\w*|should|must|please|"
-                         r"need(?:ed)?|necessary|cite|citation|fail\w* to compare)\b|遗漏|缺少|应|补引|须|未比较", re.IGNORECASE)
+WORK_DEMAND = re.compile(
+    r"\b(?:omit\w*|missing|overlook\w*|lack\w*|neglect\w*|should|must|please|"
+    r"need(?:ed)?|necessary|cite|citation|fail\w* to compare|"
+    r"compar(?:e|ing|ison)\s+(?:with|to|against)|be\s+discussed|"
+    r"limits?\s+the\s+originality|previously\s+explored|"
+    r"would be (?:better|great|helpful)|recommend\w*|suggest\w*)\b|"
+    r"遗漏|缺少|应|补引|须|未比较|建议.{0,8}(?:比较|对比|引用)",
+    re.IGNORECASE,
+)
+
+
+def _is_concurrent_discussion_only(quote: str) -> bool:
+    return bool(
+        re.search(
+            r"not\s+qualify\s+as\s+[\"“']?prior\s+art|not\s+suggesting.{0,35}novelty|\bconcurrent\b|同期工作",
+            quote,
+            re.I,
+        )
+    ) and not bool(re.search(r"\b(?:must|reject\w*)\b|必须引用|否则拒稿", quote, re.I))
 UNIVERSAL_SUPERIORITY = re.compile(
     r"\b(?:all (?:existing|prior|previous|compared)|state[- ]of[- ]the[- ]art|surpass(?:es)? (?:all|existing)|"
     r"best (?:overall )?(?:results|performance))\b|全面领先|所有(?:现有|已有)|最先进|最佳性能",
@@ -74,6 +99,10 @@ def stance_for(claim, comparison, included, known_baselines):
     if claim.dispute_type == "citation_dispute":
         if dims["publication_window"] == "incomparable" or dims["substantive_relevance"] == "incomparable":
             return "opposing"
+        if dims["publication_window"] == "partially_comparable":
+            if dims["substantive_relevance"] == "comparable" and _is_concurrent_discussion_only(claim.quote):
+                return "supporting"
+            return "opposing"
         if comparison.overall_comparability == "comparable":
             return "supporting"
         return "neutral"
@@ -85,13 +114,21 @@ def stance_for(claim, comparison, included, known_baselines):
             return "supporting"
         if UNIVERSAL_SUPERIORITY.search(claim.quote):
             return "opposing"
+    if (
+        demand
+        and known_baselines
+        and comparison.overall_comparability == "partially_comparable"
+        and dims["publication_window"] == "comparable"
+        and dims["task_alignment"] in {"comparable", "partially_comparable"}
+    ):
+        return "supporting"
     if demand and claim.targets and (comparison.overall_comparability == "incomparable"
                                     or dims["publication_window"] == "partially_comparable"):
         return "opposing"
     return "neutral"
 
 
-def summarize(claim, supporting, opposing, missing_targets):
+def summarize(claim, supporting, opposing, missing_targets, compared=()):
     if (not supporting and not opposing) or missing_targets:
         return (None, 0.35,
                 "现有文本或候选文献不足以核对该主张的适用范围。", "请补充指定文献、已比较基线及原始实验设置。")
@@ -100,6 +137,13 @@ def summarize(claim, supporting, opposing, missing_targets):
             return ("unsubstantiated", 0.88, "该文献的时间窗口或实质关联未满足此项引用要求。",
                     "回复可写「感谢推荐。我们核对了两项工作的问题定义、方法和协议。请指出具体借用或直接依赖之处，以便补充恰当引用。」")
         if supporting and not opposing:
+            if any(c.dimensions and c.dimensions[0].status == "partially_comparable" for c in compared):
+                return (
+                    "partially_supported",
+                    0.78,
+                    "该文献公开于截稿前四个月同期窗口内，不构成否定新颖性的先验文献义务；但问题设定与数据集重合，作为同期独立工作补充讨论具有合理性。",
+                    "建议在回复中援引会议同期工作保护政策说明独立研发时间线，并在终稿相关工作章节简要补充讨论该同期预印本。",
+                )
             return ("supported", 0.86, "指定文献与研究问题及数据或核心方法有实质交集。", "补充引用，说明借鉴内容和方法差异。")
         return "partially_supported", 0.72, "所要求引用的文献具有不同程度的实质关联。", "分别说明每篇文献与本工作的关系。"
     if claim.source == "paper_claim":
@@ -111,6 +155,13 @@ def summarize(claim, supporting, opposing, missing_targets):
     if supporting and opposing:
         return "partially_supported", 0.73, "部分候选可直接比较，另一些存在时间或协议差异。", "分别处理可比基线与同期或异构工作。"
     if supporting:
+        if compared and not any(c.overall_comparability == "comparable" for c in compared):
+            return (
+                "partially_supported",
+                0.76,
+                "已列基线未覆盖在截稿前公开的近期相关竞争工作，但双方评测基准或具体实验协议存在部分差异。",
+                "建议补充与该近期方法的同设置对比实验，或在回复与正文中说明评测数据集及设定差异。",
+            )
         return "supported", 0.88, "已列基线未覆盖在截稿前公开、且任务与实验条件对应的候选工作。", "补做直接比较，并核实原文完整基线表。"
     return ("unsubstantiated", 0.84, "已有比较、公开时间或实验协议限制了这项强制补比要求。",
             "在回复中列出已做比较、公开日期与关键协议差异。")
@@ -206,7 +257,11 @@ def assess_claim(index: int, claim: DisputedClaim, profile: StudyProfile, title:
             opposing.extend(ids)
         if ids and stance != "neutral" and stance not in examples:
             if claim.dispute_type == "citation_dispute":
-                condition = candidate.dimensions[-1]
+                condition = (
+                    candidate.dimensions[0]
+                    if candidate.dimensions[0].status in ("incomparable", "partially_comparable")
+                    else candidate.dimensions[-1]
+                )
             else:
                 condition = next((d for d in candidate.dimensions if d.status == "incomparable"), candidate.dimensions[0])
             name = (paper.aliases or [paper.title])[0]
@@ -229,7 +284,7 @@ def assess_claim(index: int, claim: DisputedClaim, profile: StudyProfile, title:
         missing = True
     if len(demands) > 1 and unjudged & identified:
         missing = True
-    verdict, confidence, reasoning, recommendation = summarize(claim, supporting, opposing, missing)
+    verdict, confidence, reasoning, recommendation = summarize(claim, supporting, opposing, missing, compared)
     direct = reported_result(claim, ctx, book.anchors) if verdict is None and not opposing else None
     if direct:
         supporting = [direct]
