@@ -220,6 +220,14 @@ class AuditStore:
                     ON ethics_events(created_at DESC);
                 """
             )
+            existing_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(audit_runs)").fetchall()
+            }
+            if "owner_hash" not in existing_cols:
+                conn.execute(
+                    "ALTER TABLE audit_runs ADD COLUMN owner_hash TEXT NOT NULL DEFAULT '';"
+                )
 
     def register_session_owner(self, session_id: str, owner_hash: str) -> None:
         if not session_id or not owner_hash:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import threading
 from typing import AsyncIterator
 
@@ -16,6 +17,7 @@ from backend.app.security import get_request_owner_hash
 from backend.app.services.orchestrator import AuditInputError, AuditOrchestrator
 
 router = APIRouter(prefix="/api/v1/audit", tags=["audit"])
+logger = logging.getLogger(__name__)
 
 
 class _StreamCancelledError(Exception):
@@ -119,6 +121,7 @@ async def stream_audit(payload: AuditRequest, request: Request) -> StreamingResp
             except AuditInputError as exc:
                 push(("error", json.dumps({"message": str(exc)}, ensure_ascii=False)))
             except Exception:
+                logger.exception("Unhandled error during SSE audit stream execution")
                 if not disconnected.is_set():
                     push(
                         (
