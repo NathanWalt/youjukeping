@@ -1,3 +1,6 @@
 # Reproducible local runs; publish reviewed live results explicitly in Step 9.
-results/*.json
+results/**
+!results/benchmark_summary.json
+!results/benchmark_details.json
+!results/alignment_audit.json
 .venv/

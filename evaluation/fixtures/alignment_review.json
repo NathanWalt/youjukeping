@@ -1,0 +1,108 @@
+{
+  "dataset_sha256": "1fcd17b944f24df86db827b77e0ac21a6d7824d20f4a1bffd598e46cc2c94657",
+  "review_status": "provisional_single_pass_requires_data_owner_confirmation",
+  "labels_changed": false,
+  "samples_excluded": false,
+  "findings": [
+    {
+      "case_id": "Ha6RTeWMd0-3",
+      "category": "target_role_needs_review",
+      "reason": "目标是审稿人对论文表现的陈述，不是明确的补比要求。需数据负责人明确要核验论文表现主张还是审稿质疑，以及对应原文来源；不应由适配器自动将所有行视为同类审稿要求。",
+      "target_excerpt": "* Compared to the original SAM model, SAM 2 improves segmentation accuracy, enabling more precise identification and segmentation of objects in images and videos.",
+      "reference_excerpt": "This work presents a visual foundation model, SAM 2, achieving new state-of-the-art results on video/image interactive segmentation and video object segmentation.",
+      "original_expected_verdict": "supported",
+      "review_url": "https://openreview.net/forum?id=Ha6RTeWMd0&noteId=TF56VsyKw5",
+      "meta_review_url": "https://openreview.net/forum?id=Ha6RTeWMd0&noteId=fxbBSPSQCH"
+    },
+    {
+      "case_id": "Gx04TnVjee-3",
+      "category": "target_role_needs_review",
+      "reason": "目标是审稿人对论文表现的陈述，不是明确的补比要求。需数据负责人明确要核验论文表现主张还是审稿质疑，以及对应原文来源；不应由适配器自动将所有行视为同类审稿要求。",
+      "target_excerpt": "The method is tested against prior 2D motion control approaches and shows state-of-the-art performance in both motion control accuracy and generalization.",
+      "reference_excerpt": "They also provided a quantitative comparison with TC4D and a user study to compare with MotionCtrl, Direct-a-Video, TC4D, and Tora, although the proposed method did not show significant superiority.",
+      "original_expected_verdict": "partially_supported",
+      "review_url": "https://openreview.net/forum?id=Gx04TnVjee&noteId=1w7E9QYIUG",
+      "meta_review_url": "https://openreview.net/forum?id=Gx04TnVjee&noteId=0b4NpJqWje"
+    },
+    {
+      "case_id": "v1f6c7wVBm-3",
+      "category": "target_role_needs_review",
+      "reason": "目标是审稿人对论文表现的陈述，不是明确的补比要求。需数据负责人明确要核验论文表现主张还是审稿质疑，以及对应原文来源；不应由适配器自动将所有行视为同类审稿要求。",
+      "target_excerpt": "The authors show state-of-the-art novel-view rendering and geometry reconstruction results on several datasets, including NeRF-Synthetic, Shiny Blender, and DTU datasets.",
+      "reference_excerpt": "The paper proposes a mechanism for high-fidelity 3D reconstruction, showing state-of-the-art results on reconstruction and novel-view synthesis, providing particular gains in view-dependent effects and thin structures, e.g., hair.",
+      "original_expected_verdict": "supported",
+      "review_url": "https://openreview.net/forum?id=v1f6c7wVBm&noteId=LAlejixYtb",
+      "meta_review_url": "https://openreview.net/forum?id=v1f6c7wVBm&noteId=22BFRcbZCd"
+    },
+    {
+      "case_id": "gINO3tfVEP-1",
+      "category": "target_role_needs_review",
+      "reason": "目标是审稿人对论文表现的陈述，不是明确的补比要求。需数据负责人明确要核验论文表现主张还是审稿质疑，以及对应原文来源；不应由适配器自动将所有行视为同类审稿要求。",
+      "target_excerpt": "The proposed method is validated on multiple datasets including KITTI, Make3D, NYU, and ScanNet and outperforms previous methods.",
+      "reference_excerpt": "Based on what we have observed in performance trends of self-supervised monocular depth estimation methods, those published in computer vision conferences such as WACV [K], ICCV [L], ECCV [M] were much more competitive and beat the proposed method across all metrics.",
+      "original_expected_verdict": "unsubstantiated",
+      "review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=pRKt3FcNqt",
+      "meta_review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=d0sC0xEx42"
+    },
+    {
+      "case_id": "gINO3tfVEP-3",
+      "category": "task_scope_needs_review",
+      "reason": "目标要求分析算法中的 shift/畸变及数学原理，未提出基线或引用要求。需确认 missing_baseline 分类是否符合两类任务范围。",
+      "target_excerpt": "As pointed in W2, i.e. affine-invariant distortions caused by the shift, the paper should consider how to model the shift in the unprojection process or provide a mathmatical analysis about how to mitigate the shift issues.",
+      "reference_excerpt": "More critically are the algorithmic concerns raised by ypGr on distortion and Qiro on sensitivity to image size; both ypGr and Qiro did not feel their concerns were fully addressed.",
+      "original_expected_verdict": "supported",
+      "review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=v00lzFVtlY",
+      "meta_review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=d0sC0xEx42"
+    },
+    {
+      "case_id": "XCg9YcSKCZ-3",
+      "category": "citation_target_needs_review",
+      "reason": "目标是技术新颖性批评，没有明确指定待补引文献或引用要求。需明确 citation_dispute 所评议的具体命题。",
+      "target_excerpt": "- Lack of technical novelty: The proposed method is primarily based on pseudo-label thresholding and selection, which has been well-studied by semi-supervised learning a few years ago.",
+      "reference_excerpt": "Reviewer WqY4's concerns regarding the limited technical novelty (as highlighted in lines 66-69) and the insufficient justification of the proposed SSL setting remain unresolved after the discussion stage.",
+      "original_expected_verdict": "supported",
+      "review_url": "https://openreview.net/forum?id=XCg9YcSKCZ&noteId=XFwOWArG96",
+      "meta_review_url": "https://openreview.net/forum?id=XCg9YcSKCZ&noteId=8iNgvpBABs"
+    },
+    {
+      "case_id": "gINO3tfVEP-2",
+      "category": "citation_target_needs_review",
+      "reason": "目标摘录仅列出首次提出某表示的表述；遗漏已有文献的信息出现在 AC 参考中，当前待测摘录没有明确引用请求。需补齐独立目标口径。",
+      "target_excerpt": "- Introducing the first 3D scene field for monocular depth estimation using tri-plane features.",
+      "reference_excerpt": "Since the scores of this submission were on borderline (two 5s, two 6s), we read the manuscript and found that the proposed tri-plane representation bares many similarities as those in existing work from reconstruction [A] to generation [B, C], yet there was no mention of the previous work and claims the tri-plane representation (termed Three-dimensional Scene Field representation) as the main novelty.",
+      "original_expected_verdict": "partially_supported",
+      "review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=2solwYpobp",
+      "meta_review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=d0sC0xEx42"
+    },
+    {
+      "case_id": "stK7iOPH9Q-1",
+      "category": "reference_support_needs_review",
+      "reason": "目标涉及 Garcia et al. 2024 在截稿前两周公开及应否讨论，但当前 AC 摘录谈的是性能差距、x0-prediction 与 AMRN，未直接覆盖这项特定引用争议。需核对完整公开 AC 记录，不能凭当前摘录核准部分成立标签。",
+      "target_excerpt": "That being said, they should be discussed in the context of other recent literature, in particular [Garcia et al., 2024]. Yes, that paper only came out as a preprint 2 weeks before the ICLR deadline. I am aware that it does not qualify as \"prior art\", and I am not suggesting that there would be any novelty issue. But I would opine that, in this specific case, the work of Garcia et al. should be discussed and not ignored altogether.",
+      "reference_excerpt": "The reviewer d5L4 provided extensive comments regarding the performance gap of \"direct adaptation\" and comparison with \"Diffusion-E2E-FT\". The reviewer d5L4 also asked about the reason for the larger variability in noise prediction. The authors also provided extensive feedback regarding x0-prediction and AMRN to control the variance. The reviewer d5L4 improved the rating with the request to include the additional contents in the paper.",
+      "original_expected_verdict": "partially_supported",
+      "review_url": "https://openreview.net/forum?id=stK7iOPH9Q&noteId=cpeGGAPEMB",
+      "meta_review_url": "https://openreview.net/forum?id=stK7iOPH9Q&noteId=r2kRJyDeRd"
+    },
+    {
+      "case_id": "7NtAIghBsE-1",
+      "category": "label_rubric_needs_review",
+      "reason": "目标已经包含 not always 条件限定，AC 也称在分布差异或不均衡条件下 empirically true。需明确条件性陈述为何标为 partially_supported，以及统一 supported/partially_supported 的标注规则。",
+      "target_excerpt": "However, as mentioned earlier in the Related Work section, using a pretrained model is not always superior to using a randomly initialized model.",
+      "reference_excerpt": "While this feels at first counter intuitive that initializing federated learning with a pre-trained model might not always help, this is empirically true in cases where there is significant distribution gap between local datasets and/or when local datasets are highly skewed/imbalanced in different ways -- see [*].",
+      "original_expected_verdict": "partially_supported",
+      "review_url": "https://openreview.net/forum?id=7NtAIghBsE&noteId=5ZSh899J9u",
+      "meta_review_url": "https://openreview.net/forum?id=7NtAIghBsE&noteId=Qy6nJotWta"
+    },
+    {
+      "case_id": "v1f6c7wVBm-1",
+      "category": "source_wording_needs_review",
+      "reason": "原摘录同时说 Reference is insufficient 与 it is no reason to cite，字面方向存在歧义。需核对完整原始评审确认命题，不能由评测器自行补入否定词或改写成应当引用。",
+      "target_excerpt": "Reference is insufficient: From Lines 130 to 135, the Sec. 2.1 is related to the attempts to improve the reconstructed geometry of Gaussians. Since 2DGS is used to compare, it is no reason to cite some papers focused on doing similar jobs: improving the surface reconstruction of 3DGS, like $\\cite{guedon2023sugar, lyu20243dgsr, chen2023neusg}$.",
+      "reference_excerpt": "Reviews began as closer to borderline and were raised slightly as the authors addressed reviewer concerns about missing citations and other minor issues in the paper.",
+      "original_expected_verdict": "supported",
+      "review_url": "https://openreview.net/forum?id=v1f6c7wVBm&noteId=6xl1Ed5I51",
+      "meta_review_url": "https://openreview.net/forum?id=v1f6c7wVBm&noteId=22BFRcbZCd"
+    }
+  ]
+}
