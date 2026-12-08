@@ -9,8 +9,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from contracts.engine_protocol import EvidenceEngineProtocol
 from backend.app.api.sessions import router as sessions_router
 from backend.app.config import BackendConfig
+from backend.app.services.orchestrator import AuditOrchestrator
 from backend.app.services.session_sandbox import SessionSandbox
 
 VERSION = "0.1.0"
@@ -31,7 +33,10 @@ def _probe_engine_status(env_file) -> tuple[Literal["real", "fallback_stub"], bo
     return "fallback_stub", False, "fallback-stub"
 
 
-def create_app(config: BackendConfig | None = None) -> FastAPI:
+def create_app(
+    config: BackendConfig | None = None,
+    engine: EvidenceEngineProtocol | None = None,
+) -> FastAPI:
     cfg = config or BackendConfig.from_env()
     app = FastAPI(
         title="YouJuKePing Backend API",
@@ -40,6 +45,11 @@ def create_app(config: BackendConfig | None = None) -> FastAPI:
     )
     app.state.config = cfg
     app.state.sandbox = SessionSandbox(cfg.runtime_sandbox_dir)
+    app.state.orchestrator = AuditOrchestrator(
+        config=cfg,
+        sandbox=app.state.sandbox,
+        engine=engine,
+    )
 
     app.add_middleware(
         CORSMiddleware,
