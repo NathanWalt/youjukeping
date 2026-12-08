@@ -94,6 +94,7 @@ class AuditOrchestrator:
         known_session_owner: str | None = None,
     ) -> PreparedAuditPlan:
         """Validate inputs, enforce session ownership, and hydrate preset/upload payloads."""
+        cutoff_explicit = "submission_cutoff_date" in request.model_fields_set
         cutoff = (request.submission_cutoff_date or "").strip()
         if not ISO_DATE_RE.fullmatch(cutoff):
             raise AuditInputError("投稿截止日期格式应为 YYYY-MM-DD。", status_code=422)
@@ -102,7 +103,11 @@ class AuditOrchestrator:
         except ValueError as exc:
             raise AuditInputError("投稿截止日期不是合法的日历日期。", status_code=422) from exc
 
+        _, active_mode, _, _ = self._build_active_engine()
         updates: dict = {}
+        if cutoff_explicit and request.submission_cutoff_date != cutoff:
+            updates["submission_cutoff_date"] = cutoff
+
         public_case_id: str | None = None
 
         if request.case_id is not None:
@@ -113,22 +118,28 @@ class AuditOrchestrator:
                 raise AuditInputError(str(exc), status_code=exc.status_code) from exc
 
             public_case_id = resolved_case.detail.case_id
-            if not resolved_case.on_disk:
-                # Hydrate in-memory fallback case so engines without an on-disk file still succeed
-                updates["case_id"] = None
+            if resolved_case.on_disk and active_mode == "real":
+                if request.case_id != cid:
+                    updates["case_id"] = cid
+            else:
+                # Hydrate preset material directly when case is in-memory or engine is fallback_stub
+                updates["case_id"] = cid if resolved_case.on_disk else None
                 if not (request.paper_title and request.paper_title.strip()):
                     updates["paper_title"] = resolved_case.detail.title
                 if request.paper_text is None:
                     updates["paper_text"] = resolved_case.detail.paper_excerpt
                 if request.review_text is None:
                     updates["review_text"] = resolved_case.detail.review_excerpt
-                if "submission_cutoff_date" not in request.model_fields_set:
+                if not cutoff_explicit:
                     updates["submission_cutoff_date"] = (
                         resolved_case.detail.submission_cutoff_date
                     )
 
         hydrated_from_stripped_upload = False
         if request.session_id:
+            cleaned_sid = request.session_id.strip()
+            if request.session_id != cleaned_sid:
+                updates["session_id"] = cleaned_sid
             if (
                 known_session_owner
                 and requester_owner_hash is not None
@@ -137,7 +148,7 @@ class AuditOrchestrator:
                 raise AuditInputError("无权使用其他客户端的会话标识执行核查。", status_code=403)
             try:
                 stored = self.sandbox.load_session(
-                    request.session_id,
+                    cleaned_sid,
                     requester_owner_hash=requester_owner_hash,
                 )
             except InvalidSessionIdError as exc:
@@ -159,10 +170,13 @@ class AuditOrchestrator:
                 if used_uploaded_doc and stored.metadata_stripped:
                     hydrated_from_stripped_upload = True
             elif known_session_owner is None and requester_owner_hash is not None:
-                # Reject arbitrary caller-chosen session IDs that were never issued by the server
                 updates["session_id"] = f"sess_{secrets.token_hex(16)}"
 
-        hydrated = request.model_copy(update=updates) if updates else request
+        # Build hydrated AuditRequest while preserving omitted submission_cutoff_date field-set semantics
+        payload_dict = request.model_dump(exclude_unset=True)
+        for key, val in updates.items():
+            payload_dict[key] = val
+        hydrated = AuditRequest(**payload_dict)
 
         has_case = bool(hydrated.case_id and hydrated.case_id.strip())
         has_paper = bool(hydrated.paper_text and hydrated.paper_text.strip())
@@ -219,7 +233,7 @@ class AuditOrchestrator:
         ):
             priv = result.ethics_report.privacy
             note = "上传 PDF 已在会话沙箱完成文档与 XMP 隐私元数据剥离。"
-            updated_notes = list(priv.notes) if note not in priv.notes else list(priv.notes)
+            updated_notes = list(priv.notes)
             if note not in updated_notes:
                 updated_notes.append(note)
             updated_privacy = priv.model_copy(

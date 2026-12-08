@@ -25,6 +25,10 @@ print(cfg.port)
 BACKEND_HOST="$(printf '%s\n' "$RESOLVED_BINDING" | sed -n '1p')"
 BACKEND_PORT="$(printf '%s\n' "$RESOLVED_BINDING" | sed -n '2p')"
 FRONTEND_PORT="${FRONTEND_PORT:-3000}"
+FRONTEND_INTERNAL_PORT="${FRONTEND_INTERNAL_PORT:-$((FRONTEND_PORT + 1))}"
+if [[ "$FRONTEND_INTERNAL_PORT" == "$BACKEND_PORT" ]]; then
+  FRONTEND_INTERNAL_PORT=$((FRONTEND_INTERNAL_PORT + 1))
+fi
 
 if [[ "$BACKEND_HOST" == "0.0.0.0" || "$BACKEND_HOST" == "::" ]]; then
   PROBE_HOST="127.0.0.1"
@@ -34,20 +38,19 @@ fi
 
 BACKEND_PID=""
 FRONTEND_PID=""
+PROXY_PID=""
 
 cleanup() {
   local exit_code=$?
   trap - EXIT INT TERM
   echo ""
   echo "[YouJuKePing] Shutting down services..."
-  if [[ -n "$FRONTEND_PID" ]] && kill -0 "$FRONTEND_PID" 2>/dev/null; then
-    kill "$FRONTEND_PID" 2>/dev/null || true
-    wait "$FRONTEND_PID" 2>/dev/null || true
-  fi
-  if [[ -n "$BACKEND_PID" ]] && kill -0 "$BACKEND_PID" 2>/dev/null; then
-    kill "$BACKEND_PID" 2>/dev/null || true
-    wait "$BACKEND_PID" 2>/dev/null || true
-  fi
+  for pid_var in "$PROXY_PID" "$FRONTEND_PID" "$BACKEND_PID"; do
+    if [[ -n "$pid_var" ]] && kill -0 "$pid_var" 2>/dev/null; then
+      kill "$pid_var" 2>/dev/null || true
+      wait "$pid_var" 2>/dev/null || true
+    fi
+  done
   exit "$exit_code"
 }
 trap cleanup EXIT INT TERM
@@ -83,24 +86,32 @@ if [[ -f "frontend/package.json" ]]; then
     echo "[YouJuKePing] Installing frontend dependencies..."
     (cd frontend && npm install)
   fi
-  echo "[YouJuKePing] Starting Next.js workbench on http://localhost:${FRONTEND_PORT} ..."
+  echo "[YouJuKePing] Starting internal Next.js upstream on http://127.0.0.1:${FRONTEND_INTERNAL_PORT} ..."
   (
     cd frontend
-    NEXT_PUBLIC_API_BASE_URL="http://${PROBE_HOST}:${BACKEND_PORT}/api/v1" \
+    NEXT_PUBLIC_API_BASE_URL="/api/v1" \
     NEXT_PUBLIC_USE_MOCK="${NEXT_PUBLIC_USE_MOCK:-false}" \
-    npm run dev -- --port "$FRONTEND_PORT"
+    npm run dev -- --hostname 127.0.0.1 --port "$FRONTEND_INTERNAL_PORT"
   ) &
   FRONTEND_PID=$!
 
+  echo "[YouJuKePing] Starting unified same-origin workbench gateway on http://${PROBE_HOST}:${FRONTEND_PORT} ..."
+  YJK_BACKEND_UPSTREAM="http://${PROBE_HOST}:${BACKEND_PORT}" \
+  YJK_FRONTEND_UPSTREAM="http://127.0.0.1:${FRONTEND_INTERNAL_PORT}" \
+  PYTHONPATH="$ROOT_DIR" "$PYTHON_BIN" -m uvicorn backend.app.dev_proxy:app \
+    --host "$BACKEND_HOST" \
+    --port "$FRONTEND_PORT" &
+  PROXY_PID=$!
+
+  echo "[YouJuKePing] Open Workbench in browser: http://${PROBE_HOST}:${FRONTEND_PORT}"
+
   while true; do
-    if ! kill -0 "$BACKEND_PID" 2>/dev/null; then
-      wait "$BACKEND_PID"
-      exit $?
-    fi
-    if ! kill -0 "$FRONTEND_PID" 2>/dev/null; then
-      wait "$FRONTEND_PID"
-      exit $?
-    fi
+    for pid_var in "$BACKEND_PID" "$FRONTEND_PID" "$PROXY_PID"; do
+      if ! kill -0 "$pid_var" 2>/dev/null; then
+        wait "$pid_var"
+        exit $?
+      fi
+    done
     sleep 1
   done
 else

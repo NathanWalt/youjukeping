@@ -1,4 +1,4 @@
-"""Thread-safe SQLite persistence with owner isolation, private file modes, and anonymized logs."""
+"""Thread-safe SQLite persistence with owner isolation, private file modes, and purge scrubbing."""
 
 from __future__ import annotations
 
@@ -17,11 +17,7 @@ from contracts.schemas import (
     HumanReviewRecord,
 )
 
-ACTION_TO_STATUS = {
-    "approve": "approved",
-    "reject_with_correction": "rejected_with_correction",
-    "supplement_evidence": "supplemented",
-}
+PURGED_EXCERPT_PLACEHOLDER = "[已随会话隐私清理擦除原文摘录]"
 
 
 class AuditNotFoundError(LookupError):
@@ -36,11 +32,25 @@ def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _harden_db_permissions(db_path: Path) -> None:
-    try:
-        os.chmod(db_path.parent, 0o700)
-    except OSError:
-        pass
+def _ensure_private_dirs(leaf_dir: Path) -> None:
+    """Create missing ancestor directories with mode 0700 without chmodding pre-existing parents."""
+    missing: list[Path] = []
+    cur = leaf_dir
+    while not cur.exists():
+        missing.append(cur)
+        if cur.parent == cur:
+            break
+        cur = cur.parent
+    for directory in reversed(missing):
+        directory.mkdir(exist_ok=True, mode=0o700)
+        try:
+            os.chmod(directory, 0o700)
+        except OSError:
+            pass
+
+
+def _harden_db_file_permissions(db_path: Path) -> None:
+    """Apply 0600 permissions strictly to the SQLite database file and WAL/SHM sidecars."""
     for suffix in ("", "-wal", "-shm"):
         candidate = Path(f"{db_path}{suffix}")
         if candidate.exists():
@@ -54,34 +64,37 @@ def _derive_audit_human_review_status(
     parsed_result: AuditResult,
     review_rows: list[tuple[str | None, str]],
 ) -> str:
-    """Derive overall audit review status without prematurely marking multi-claim audits approved."""
+    """Derive overall audit review status:
+    1. All mandatory claims (`requires_human_verification=True`) must be covered before leaving `pending`.
+    2. Explicit corrections (`reject_with_correction`, `supplement_evidence`) on ANY claim
+       (mandatory or optional) are honored in the aggregate status.
+    """
     if not review_rows:
         return "pending"
 
-    required_claims = [
+    all_claims = [v.claim_id for v in parsed_result.verdicts]
+    mandatory_claims = [
         v.claim_id for v in parsed_result.verdicts if v.requires_human_verification
     ]
-    if not required_claims:
-        required_claims = [v.claim_id for v in parsed_result.verdicts]
+    if not mandatory_claims:
+        mandatory_claims = list(all_claims)
 
     audit_wide_action: str | None = None
     per_claim_action: dict[str, str] = {}
     for claim_id, action in review_rows:
         if claim_id is None:
             audit_wide_action = action
-            for cid in required_claims:
+            for cid in all_claims:
                 per_claim_action[cid] = action
         else:
             per_claim_action[claim_id] = action
 
-    if required_claims:
-        if any(cid not in per_claim_action for cid in required_claims):
-            return "pending"
-        effective_actions = [per_claim_action[cid] for cid in required_claims]
-    elif audit_wide_action is not None:
+    if mandatory_claims and any(cid not in per_claim_action for cid in mandatory_claims):
+        return "pending"
+
+    effective_actions = list(per_claim_action.values())
+    if audit_wide_action is not None and not effective_actions:
         effective_actions = [audit_wide_action]
-    else:
-        effective_actions = list(per_claim_action.values())
 
     if "reject_with_correction" in effective_actions:
         return "rejected_with_correction"
@@ -90,15 +103,53 @@ def _derive_audit_human_review_status(
     return "approved"
 
 
+def _scrub_uploaded_excerpts(result: AuditResult) -> AuditResult:
+    """Scrub private manuscript & review excerpts from stored AuditResult upon session purge,
+    preserving claim_ids, verification flags, and public external literature references.
+    """
+    if result.case_id is not None:
+        return result
+
+    scrubbed_anchors = [
+        anc.model_copy(update={"quote": PURGED_EXCERPT_PLACEHOLDER, "char_span": None})
+        if anc.source_type in {"target_paper", "review_comment"}
+        else anc
+        for anc in result.evidence_anchors
+    ]
+    scrubbed_verdicts = [
+        v.model_copy(update={"original_statement": PURGED_EXCERPT_PLACEHOLDER})
+        for v in result.verdicts
+    ]
+    scrubbed_shield = result.ethics_report.injection_shield.model_copy(
+        update={
+            "sanitized_snippets": [
+                PURGED_EXCERPT_PLACEHOLDER
+                for _ in result.ethics_report.injection_shield.sanitized_snippets
+            ]
+        }
+    )
+    scrubbed_ethics = result.ethics_report.model_copy(
+        update={"injection_shield": scrubbed_shield}
+    )
+    return result.model_copy(
+        update={
+            "paper_title": PURGED_EXCERPT_PLACEHOLDER,
+            "evidence_anchors": scrubbed_anchors,
+            "verdicts": scrubbed_verdicts,
+            "ethics_report": scrubbed_ethics,
+        }
+    )
+
+
 class AuditStore:
-    """SQLite store backed by WAL mode, 0600 permissions, and owner isolation."""
+    """SQLite store backed by WAL mode, 0600 DB permissions, and owner isolation."""
 
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path.resolve()
-        self.db_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        _ensure_private_dirs(self.db_path.parent)
         self._lock = threading.RLock()
         self._init_schema()
-        _harden_db_permissions(self.db_path)
+        _harden_db_file_permissions(self.db_path)
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -117,7 +168,7 @@ class AuditStore:
             raise
         finally:
             conn.close()
-            _harden_db_permissions(self.db_path)
+            _harden_db_file_permissions(self.db_path)
 
     def _init_schema(self) -> None:
         with self._lock, self._connect() as conn:
@@ -204,6 +255,59 @@ class AuditStore:
                 return str(run_row["owner_hash"])
             return None
 
+    def purge_session_excerpts(
+        self,
+        session_id: str,
+        *,
+        requester_owner_hash: str | None = None,
+    ) -> int:
+        """Scrub uploaded manuscript and reviewer excerpts from stored audit_runs on session purge."""
+        cleaned = (session_id or "").strip()
+        if not cleaned:
+            return 0
+        with self._lock, self._connect() as conn:
+            known_owner_row = conn.execute(
+                "SELECT owner_hash FROM session_owners WHERE session_id = ?",
+                (cleaned,),
+            ).fetchone()
+            known_owner = known_owner_row["owner_hash"] if known_owner_row is not None else ""
+            if (
+                requester_owner_hash is not None
+                and known_owner
+                and known_owner != requester_owner_hash
+            ):
+                raise AuditOwnershipError("无权擦除其他客户端会话的核查缓存。")
+
+            rows = conn.execute(
+                """
+                SELECT audit_id, owner_hash, case_id, result_json
+                FROM audit_runs
+                WHERE session_id = ? AND case_id IS NULL
+                """,
+                (cleaned,),
+            ).fetchall()
+
+            scrubbed_count = 0
+            for row in rows:
+                if (
+                    requester_owner_hash is not None
+                    and row["owner_hash"]
+                    and row["owner_hash"] != requester_owner_hash
+                ):
+                    raise AuditOwnershipError("无权擦除其他客户端会话的核查缓存。")
+                parsed = AuditResult.model_validate_json(row["result_json"])
+                scrubbed = _scrub_uploaded_excerpts(parsed)
+                conn.execute(
+                    """
+                    UPDATE audit_runs
+                    SET paper_title = ?, result_json = ?
+                    WHERE audit_id = ?
+                    """,
+                    (scrubbed.paper_title, scrubbed.model_dump_json(), row["audit_id"]),
+                )
+                scrubbed_count += 1
+            return scrubbed_count
+
     def save_audit_result(self, result: AuditResult, *, owner_hash: str = "") -> None:
         with self._lock, self._connect() as conn:
             if owner_hash and result.session_id:
@@ -221,6 +325,7 @@ class AuditStore:
                     status, human_review_status, result_json, created_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(audit_id) DO UPDATE SET
+                    paper_title = excluded.paper_title,
                     status = excluded.status,
                     human_review_status = excluded.human_review_status,
                     result_json = excluded.result_json
@@ -278,7 +383,7 @@ class AuditStore:
             events.append(
                 (
                     "human_review_gate_triggered",
-                    f"触发人工复核责任门控：{rep.human_review_reason}",
+                    "触发高风险或边界争议人工复核责任门控。",
                 )
             )
 

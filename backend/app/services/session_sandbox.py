@@ -1,4 +1,4 @@
-"""Isolated temporary session sandbox with owner-only permissions and ownership enforcement."""
+"""Isolated temporary session sandbox with owner-only permissions and atomic rollback."""
 
 from __future__ import annotations
 
@@ -42,12 +42,14 @@ def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _mkdir_private(path: Path) -> None:
+def _mkdir_private_if_new(path: Path) -> None:
+    existed = path.exists()
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
-    try:
-        os.chmod(path, 0o700)
-    except OSError:
-        pass
+    if not existed:
+        try:
+            os.chmod(path, 0o700)
+        except OSError:
+            pass
 
 
 def _write_private_bytes(path: Path, data: bytes) -> None:
@@ -68,8 +70,8 @@ class SessionSandbox:
         self.sessions_root = (self.runtime_root / "sessions").resolve()
         self._lock = threading.RLock()
         self._owner_tombstones: dict[str, str] = {}
-        _mkdir_private(self.runtime_root)
-        _mkdir_private(self.sessions_root)
+        _mkdir_private_if_new(self.runtime_root)
+        _mkdir_private_if_new(self.sessions_root)
 
     def _resolve_session_dir(self, session_id: str) -> Path:
         cleaned = (session_id or "").strip()
@@ -92,29 +94,40 @@ class SessionSandbox:
         session_dir = self._resolve_session_dir(sid)
 
         with self._lock:
-            _mkdir_private(session_dir)
-            created_at = _utc_now_iso()
-            sanitized_pdf_path = session_dir / "sanitized_document.pdf"
-            _write_private_bytes(sanitized_pdf_path, parsed.sanitized_pdf_bytes)
+            created_new_dir = not session_dir.exists()
+            _mkdir_private_if_new(session_dir)
+            try:
+                os.chmod(session_dir, 0o700)
+            except OSError:
+                pass
 
-            meta_payload = {
-                "session_id": sid,
-                "owner_hash": owner_hash,
-                "paper_title": parsed.paper_title,
-                "page_count": parsed.page_count,
-                "extracted_text": parsed.extracted_text,
-                "review_text": review_text,
-                "metadata_stripped": parsed.metadata_stripped,
-                "stripped_fields": list(parsed.stripped_fields),
-                "created_at": created_at,
-            }
-            meta_path = session_dir / "session_payload.json"
-            _write_private_bytes(
-                meta_path,
-                json.dumps(meta_payload, ensure_ascii=False, indent=2).encode("utf-8"),
-            )
-            if owner_hash:
-                self._owner_tombstones[sid] = owner_hash
+            try:
+                created_at = _utc_now_iso()
+                sanitized_pdf_path = session_dir / "sanitized_document.pdf"
+                _write_private_bytes(sanitized_pdf_path, parsed.sanitized_pdf_bytes)
+
+                meta_payload = {
+                    "session_id": sid,
+                    "owner_hash": owner_hash,
+                    "paper_title": parsed.paper_title,
+                    "page_count": parsed.page_count,
+                    "extracted_text": parsed.extracted_text,
+                    "review_text": review_text,
+                    "metadata_stripped": parsed.metadata_stripped,
+                    "created_at": created_at,
+                }
+                meta_path = session_dir / "session_payload.json"
+                _write_private_bytes(
+                    meta_path,
+                    json.dumps(meta_payload, ensure_ascii=False, indent=2).encode("utf-8"),
+                )
+                if owner_hash:
+                    self._owner_tombstones[sid] = owner_hash
+            except Exception:
+                if created_new_dir:
+                    shutil.rmtree(session_dir, ignore_errors=True)
+                self._owner_tombstones.pop(sid, None)
+                raise
 
         return StoredSessionData(
             session_id=sid,
@@ -189,6 +202,9 @@ class SessionSandbox:
                         pass
                 if effective_owner and effective_owner != requester_owner_hash:
                     raise SessionOwnershipError("无权清理其他客户端的会话文件。")
+
+            if force:
+                self._owner_tombstones.pop(cleaned, None)
 
             purged_count = 0
             if session_dir.exists():

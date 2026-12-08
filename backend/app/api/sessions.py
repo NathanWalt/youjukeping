@@ -70,6 +70,8 @@ async def upload_session_pdf(
     audit_store = getattr(request.app.state, "audit_store", None)
     try:
         if audit_store is not None:
+            stripped_count = len(parsed.stripped_fields)
+
             def _register_and_log() -> None:
                 audit_store.register_session_owner(stored.session_id, owner_hash)
                 audit_store.record_ethics_event(
@@ -77,8 +79,7 @@ async def upload_session_pdf(
                     session_id=stored.session_id,
                     audit_id=None,
                     summary=(
-                        "上传 PDF 已自动剥离隐私元数据字段："
-                        f"{', '.join(parsed.stripped_fields) or '无残留敏感字段'}"
+                        f"上传 PDF 已自动完成文档与页面隐私元数据清理（清除敏感元数据项 {stripped_count} 项）。"
                     ),
                 )
 
@@ -103,21 +104,29 @@ async def purge_session_files(session_id: str, request: Request) -> SessionPurge
     sandbox: SessionSandbox = request.app.state.sandbox
     audit_store = getattr(request.app.state, "audit_store", None)
     owner_hash = get_request_owner_hash(request)
+    cleaned_sid = session_id.strip()
 
     known_owner: str | None = None
     if audit_store is not None:
         known_owner = await anyio.to_thread.run_sync(
-            lambda: audit_store.get_session_owner(session_id.strip())
+            lambda: audit_store.get_session_owner(cleaned_sid)
         )
 
     try:
         response = await anyio.to_thread.run_sync(
             lambda: sandbox.purge_session(
-                session_id,
+                cleaned_sid,
                 requester_owner_hash=owner_hash,
                 known_owner_hash=known_owner,
             )
         )
+        if audit_store is not None:
+            await anyio.to_thread.run_sync(
+                lambda: audit_store.purge_session_excerpts(
+                    cleaned_sid,
+                    requester_owner_hash=owner_hash,
+                )
+            )
     except InvalidSessionIdError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except (SessionOwnershipError, AuditOwnershipError) as exc:

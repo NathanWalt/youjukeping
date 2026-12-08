@@ -71,11 +71,12 @@ LLM_MODEL=deepseek-chat
 ```
 *（注：当未配置 `LLM_API_KEY` 或处于单元测试离线模式时，引擎会自动平滑回退至本地规则与缓存文献索引，确保所有基础功能与离线测试 100% 可复现运行。）*
 
-### 2. 一键启动演示系统
+### 2. 一键启动演示系统（内置同源网关）
 
 ```bash
 ./scripts/start_demo.sh
 ```
+该脚本会自动启动 FastAPI 后端（`http://127.0.0.1:8000`），并在检测到 `frontend/` 后启动同源开发网关（`http://127.0.0.1:3000`，将 `/api/v1` 与前端页面统一在同一 Origin 下，天然支持 `HttpOnly; SameSite=Lax` 会话所有权 Cookie 隔离）。
 
 也可分别启动后端与前端服务：
 
@@ -83,8 +84,8 @@ LLM_MODEL=deepseek-chat
 # 终端 1：启动 FastAPI 后端 (http://127.0.0.1:8000)
 PYTHONPATH=. .venv/bin/uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
 
-# 终端 2：启动 Next.js 前端工作台 (http://localhost:3000)
-cd frontend && npm install && npm run dev
+# 终端 2：启动 Next.js 前端工作台 (http://127.0.0.1:3000)
+cd frontend && npm install && npm run dev -- --hostname 127.0.0.1 --port 3000
 ```
 
 ### 3. 运行自动化测试与 AC 对照评测

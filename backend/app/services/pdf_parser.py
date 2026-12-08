@@ -113,7 +113,39 @@ def _collect_custom_info_keys(doc: fitz.Document) -> list[str]:
         return []
 
 
-def _strip_pdf_privacy_metadata_impl(pdf_bytes: bytes) -> tuple[bytes, dict]:
+def _strip_object_level_metadata_streams(doc: fitz.Document) -> int:
+    """Remove /Metadata (page/object XMP streams) and /PieceInfo from all PDF objects."""
+    removed = 0
+    try:
+        xref_total = doc.xref_length()
+    except Exception:
+        return 0
+
+    for xref in range(1, xref_total):
+        for key in ("Metadata", "PieceInfo"):
+            try:
+                kind, val = doc.xref_get_key(xref, key)
+                if kind != "null" and val != "null":
+                    doc.xref_set_key(xref, key, "null")
+                    removed += 1
+            except Exception:
+                continue
+        try:
+            obj_type = doc.xref_get_key(xref, "Type")
+            if obj_type == ("name", "/Metadata"):
+                if doc.xref_is_stream(xref):
+                    doc.update_stream(xref, b"")
+                doc.update_object(xref, "<<>>")
+                removed += 1
+        except Exception:
+            continue
+    return removed
+
+
+def _strip_pdf_privacy_metadata_impl(
+    pdf_bytes: bytes,
+    max_pages: int | None = None,
+) -> tuple[bytes, dict]:
     if not pdf_bytes or not pdf_bytes.lstrip().startswith(b"%PDF-"):
         raise PdfParseError("上传文件不是有效的 PDF 格式。")
 
@@ -125,6 +157,15 @@ def _strip_pdf_privacy_metadata_impl(pdf_bytes: bytes) -> tuple[bytes, dict]:
     try:
         if doc.needs_pass:
             raise PdfParseError("不支持加密或受密码保护的 PDF 文件，请上传公开未加密版本。")
+
+        page_count = doc.page_count
+        if max_pages is not None:
+            if page_count < 1:
+                raise PdfParseError("PDF 页数为 0，无法提取论文内容。")
+            if page_count > max_pages:
+                raise PdfParseError(
+                    f"PDF 页数（{page_count} 页）超出单次核查上限（{max_pages} 页）。"
+                )
 
         original_meta = dict(doc.metadata or {})
         stripped_fields: list[str] = []
@@ -143,7 +184,7 @@ def _strip_pdf_privacy_metadata_impl(pdf_bytes: bytes) -> tuple[bytes, dict]:
             stripped_fields.append("xmp_xml")
 
         safe_title = (original_meta.get("title") or "").strip()
-        # Reset the entire /Info dictionary first so arbitrary custom keys (e.g. /AuthorEmail) are removed.
+        # Reset the entire /Info dictionary first so arbitrary custom keys are removed.
         doc.set_metadata({})
         if safe_title:
             doc.set_metadata({"title": safe_title})
@@ -151,6 +192,10 @@ def _strip_pdf_privacy_metadata_impl(pdf_bytes: bytes) -> tuple[bytes, dict]:
             doc.del_xml_metadata()
         except Exception:
             pass
+
+        object_xmp_removed = _strip_object_level_metadata_streams(doc)
+        if object_xmp_removed > 0:
+            stripped_fields.append("page_or_object_xmp")
 
         sanitized_bytes = doc.tobytes(garbage=4, deflate=True, clean=True)
         return sanitized_bytes, {
@@ -162,8 +207,8 @@ def _strip_pdf_privacy_metadata_impl(pdf_bytes: bytes) -> tuple[bytes, dict]:
 
 
 def strip_pdf_privacy_metadata(pdf_bytes: bytes) -> tuple[bytes, dict]:
-    """Remove standard, custom /Info, and XMP metadata on the dedicated MuPDF worker."""
-    return _MUPDF_EXECUTOR.submit(_strip_pdf_privacy_metadata_impl, pdf_bytes).result()
+    """Remove standard, custom /Info, catalog XMP, and page/object XMP metadata."""
+    return _MUPDF_EXECUTOR.submit(_strip_pdf_privacy_metadata_impl, pdf_bytes, None).result()
 
 
 def _parse_and_sanitize_pdf_impl(
@@ -171,7 +216,10 @@ def _parse_and_sanitize_pdf_impl(
     fallback_filename: str = "",
     max_pages: int = 200,
 ) -> ParsedPdfDocument:
-    sanitized_bytes, strip_summary = _strip_pdf_privacy_metadata_impl(pdf_bytes)
+    # Enforce max_pages BEFORE rewriting/compressing the PDF on the single worker thread
+    sanitized_bytes, strip_summary = _strip_pdf_privacy_metadata_impl(
+        pdf_bytes, max_pages=max_pages
+    )
 
     try:
         doc = fitz.open(stream=sanitized_bytes, filetype="pdf")
@@ -180,11 +228,6 @@ def _parse_and_sanitize_pdf_impl(
 
     try:
         page_count = doc.page_count
-        if page_count < 1:
-            raise PdfParseError("PDF 页数为 0，无法提取论文内容。")
-        if page_count > max_pages:
-            raise PdfParseError(f"PDF 页数（{page_count} 页）超出单次核查上限（{max_pages} 页）。")
-
         meta_title = (doc.metadata or {}).get("title") or ""
         pages: list[ParsedPage] = []
         chunks: list[str] = []
