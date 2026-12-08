@@ -106,17 +106,31 @@ def passages(text: str):
 
 
 def requested_works(sentence: str) -> list[str]:
-    titles = re.findall(r'[“"《]([^”"》\n]{2,200})[”"》]', sentence)
-    if not titles:
-        match = re.search(r"(?:\bcite\s+|\b(?:omits?|overlooks?)\s+|compar(?:e|ison) (?:with|to)\s+|"
-                          r"引用\s*|遗漏(?:了)?\s*)([^.,。；;，]{2,150})", sentence, re.I)
-        if match:
-            titles = [re.split(r"\s+(?:because|since|which|otherwise|or (?:I|we) will)\b|因为|否则",
-                               match[1], flags=re.I)[0].strip(" .:：()")]
-        author_year = re.search(r"\b[A-Z][\w'-]+ et al\.?(?:,?\s*\(?((?:19|20)\d{2})\)?)", sentence)
-        if author_year:
-            titles = [author_year[0].strip()]
+    titles = []
+    for match in re.finditer(r'[“"《]([^”"》\n]{2,200})[”"》]', sentence):
+        prefix = sentence[max(0, match.start() - 80):match.start()]
+        if re.search(r"cit(?:e|ing)|omits?|compar(?:e|ison)|such as|引用|遗漏|比较|《$", prefix, re.I) or match[0][0] == "《":
+            titles.append(match[1])
+    titles.extend(m[0] for m in re.finditer(
+        r"\b[A-Z][\w'-]+(?: et al\.?,?\s*\(?(?:19|20)\d{2}\)?|,\s*(?:19|20)\d{2}\b)", sentence))
+    # Inline numbered bibliographies carry titles; bare [1, 2] markers do not name works.
+    titles.extend(m[1].strip() for m in re.finditer(
+        r"\[\d+\*?\]\s+([A-Z][^\[\]\n.]{5,180})(?=\.|\s*\[|$)", sentence) if len(m[1].split()) >= 2)
+    for m in re.finditer(r"(?i:\bcite|\bomits?|\boverlooks?|compar(?:e|ison) (?:with|to|against)|"
+                         r"such as|e\.g\.,?|引用|遗漏(?:了)?)\s+([A-Z][\w-]{1,50})\b", sentence):
+        term = m[1]
+        if any(c.isupper() or c.isdigit() or c == "-" for c in term[1:]):
+            titles.append(term)
     return unique(titles)
+
+
+def review_units(text: str):
+    """Keep rationale and reference continuations with the request, including PDF soft wraps."""
+    for paragraph in re.split(r"\r?\n[ \t]*\r?\n", text.strip()):
+        for unit in re.split(r"\r?\n(?=[ \t]*(?:[-*+]\s|\d+[.)]\s|(?:please|should|you must)\b|应(?:当|该|引用|比较)))",
+                             paragraph, flags=re.I):
+            if unit.strip():
+                yield unit.strip()
 
 
 def extract_local(paper: str, review: str, focus: DisputeType) -> Extraction:
@@ -126,11 +140,19 @@ def extract_local(paper: str, review: str, focus: DisputeType) -> Extraction:
             if SUPERIORITY.search(quote):
                 claims.append(DisputedClaim(source="paper_claim", dispute_type="missing_baseline",
                                             quote=quote, section=section))
-    for quote, section in passages(review):
-        for kind, pattern in (("citation_dispute", CITATION), ("missing_baseline", MISSING)):
-            if focus in ("comprehensive", kind) and pattern.search(quote):
-                claims.append(DisputedClaim(source="reviewer_claim", dispute_type=kind, quote=quote,
-                                            section=section, targets=requested_works(quote), reason=quote))
+    if focus == "comprehensive":
+        for quote, section in passages(review):
+            for kind, pattern in (("citation_dispute", CITATION), ("missing_baseline", MISSING)):
+                if pattern.search(quote):
+                    claims.append(DisputedClaim(source="reviewer_claim", dispute_type=kind, quote=quote,
+                                                section=section, targets=requested_works(quote), reason=quote))
+    else:
+        pattern, other = (CITATION, MISSING) if focus == "citation_dispute" else (MISSING, CITATION)
+        for quote in review_units(review):
+            if (other.search(quote) and not pattern.search(quote)) or not re.search(r"\w{2,}", quote):
+                continue
+            claims.append(DisputedClaim(source="reviewer_claim", dispute_type=focus, quote=quote,
+                                        targets=requested_works(quote), reason=quote))
     return Extraction(profile=profile_from_text(paper), claims=claims)
 
 
@@ -138,7 +160,10 @@ def extract_claims(paper: str, review: str, focus: DisputeType, client: Structur
     local = extract_local(paper, review, focus)
     result = client.complete(
         "Extract experimental conditions from the paper only. Quote each disputed statement exactly. "
-        "For reviewer demands capture named works, author/year keywords and the reviewer's stated reason. "
+        "For each reviewer concern keep its rationale, qualifications and references together. Include "
+        "factual reports and methodological concerns even when no literature is named. targets are only "
+        "specific identifiable works actually requested or disputed, never a generic comparison group, "
+        "a dataset, a table number, or a quoted method setting. "
         'Respect the requested dispute_type. Example without evidence: {"profile":{},"claims":[]}.',
         {"dispute_type": focus, "paper": paper[:18000], "review": review[:9000],
          "matched_passages": [c.quote[:600] for c in local.claims[:16]]},
@@ -156,10 +181,16 @@ def extract_claims(paper: str, review: str, focus: DisputeType, client: Structur
         source = paper if claim.source == "paper_claim" else review
         if focus not in ("comprehensive", claim.dispute_type) or claim.quote not in source:
             continue
-        claim = claim.model_copy(update={
-            "targets": [t for t in claim.targets if t and t.casefold() in source.casefold()],
-            "reason": claim.reason if claim.reason in source else "",
-        })
-        claims[(claim.source, claim.dispute_type, claim.quote)] = claim
+        if focus != "comprehensive" and claim.source == "reviewer_claim":
+            # Model-extracted subclauses may add named works, but cannot replace the user's review unit.
+            unit = next((c for c in local.claims if c.source == claim.source and claim.quote in c.quote), None)
+            if unit is None:
+                continue
+            claim = claim.model_copy(update={"quote": unit.quote, "section": unit.section})
+        key = claim.source, claim.dispute_type, claim.quote
+        targets = [t for t in claim.targets if t.strip() and t.casefold() in claim.quote.casefold()]
+        if key in claims:
+            targets = unique([*claims[key].targets, *targets])
+        claims[key] = claim.model_copy(update={"targets": targets, "reason": claim.reason if claim.reason in claim.quote else ""})
     return Completion(Extraction(profile=profile, claims=list(claims.values())),
                       True, result.elapsed_ms, result.mode)
