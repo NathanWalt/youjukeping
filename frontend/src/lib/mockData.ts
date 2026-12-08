@@ -1,5 +1,8 @@
-import type { AuditRequest, AuditResult, PresetCaseDetail, PresetCaseSummary } from "./contracts";
+import type { AuditRequest, AuditResult, BenchmarkSummary, PresetCaseDetail, PresetCaseSummary } from "./contracts";
 import fixture from "./fixtures/demo.json";
+import benchmarkFixture from "./fixtures/benchmark.json";
+
+export const demoBenchmark = benchmarkFixture as BenchmarkSummary;
 
 // Synthetic fixtures are for UI development only, never public ICLR evaluation data.
 export const demoCases: PresetCaseDetail[] = fixture.cases as PresetCaseDetail[];

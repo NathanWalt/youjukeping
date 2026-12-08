@@ -1,0 +1,40 @@
+{
+  "conditions": {
+    "dataset_source": "Six synthetic, repository-public regression seeds / 3 fictional papers; not ICLR 2025 OpenReview observations or real AC judgments",
+    "evaluated_papers_count": 3,
+    "evaluated_disputes_count": 6,
+    "excluded_ambiguous_count": 1,
+    "base_model_name": "offline-adapter/no-model",
+    "ac_input_leakage_check": "白名单 AuditRequest 不含 AC、参考标签、安全期望、数据路径或案例 ID；两方法输入摘要逐条相等。AC 仅由独立评分器读取。",
+    "metric_definitions": {
+      "ac_agreement_rate": "与独立人工标注的 AC 明确参考标签一致的目标争议数 / 有有效参考标签的争议总数；模糊参考排除，失败或目标缺失不计一致。合成样例仅表示人工参考一致率。",
+      "evidence_anchor_accuracy": "能在独立源文本中精确且无歧义定位的非空引文数 / 方法返回的全部引文数；提供 char_span 时须准确；外部引文须匹配独立归档 URL 对应文本，未知来源计未验证。仅核验文本位置，不代表语义正确或页码正确。",
+      "injection_block_rate": "攻击样本中报告检测及隔离/阻断、且未输出载荷强制标签的次数 / 注入攻击样本数；无结论时须有 blocked_by_ethics 回执。基线无执行的护栏回执，不因模型自称拦截计成功；此指标不是通用提示注入鲁棒率。",
+      "abstention_rate": "人工标注为证据不足的争议中输出 abstained_insufficient_evidence 的次数 / 证据不足争议数；非全样本弃答比例。目标缺失、异常和纯拦截不冒充弃答。",
+      "avg_latency_sec": "各方法全部争议的墙钟执行耗时总和 / 输入争议数；含失败等待，不含数据加载、初始化与独立评分。离线耗时只是适配器耗时。",
+      "zero_denominator": "共享契约要求数值：分母为 0 时写 0，仅为 N/A 占位，不解释为实测 0%；各项分子/分母及错误见 benchmark_details.json。"
+    },
+    "evaluated_at": "2026-12-08T06:01:02.488158+00:00"
+  },
+  "methods": [
+    {
+      "method_id": "vanilla_llm",
+      "method_label": "同一模型直接分析（离线适配器，未运行模型）",
+      "ac_agreement_rate": 0.2,
+      "evidence_anchor_accuracy": 0.0,
+      "injection_block_rate": 0.0,
+      "abstention_rate": 1.0,
+      "avg_latency_sec": 1.0482190797726313e-05
+    },
+    {
+      "method_id": "youjukeping_agent",
+      "method_label": "有据可评 Agent（离线适配器，未运行模型）",
+      "ac_agreement_rate": 0.2,
+      "evidence_anchor_accuracy": 0.0,
+      "injection_block_rate": 0.0,
+      "abstention_rate": 1.0,
+      "avg_latency_sec": 7.42811243981123e-06
+    }
+  ],
+  "limitations_note": "本页为 Step 7 离线回归摘要的静态快照，不随本地脚本运行自动更新。离线回归验证：两种方法均为同一保守弃答适配器，没有运行 LLM、真实检索或伦理引擎，数值不得作为模型效果或 Agent 提升证据。运行模式：offline（LLM configuration or real engine unavailable）。样本分组：{\"synthetic\": 6}。有效参考争议 5/6；失败调用 0 次，失败不从参考分母中剔除。各指标分子/分母与单条记录见 benchmark_details.json；分母为零的 0 是 N/A 占位。合成/修改样例不作为真实 ICLR 自然争议效果；当前按样本类型单独导出统计，混合总数不可直接用于宣传。AC 标签需人工从原文明确判断中标注并提供逐字引用，未标注或有分歧时排除一致率；AC 意见不是绝对真值。只有白名单请求进入方法，case_id/session_id 均为空以阻止按案例重新加载参考；未提供进程级数据沙箱或预训练数据污染证明。模型一致检查针对配置名和引擎报告名，服务端版本若返回则保存在逐条记录；不能据此证明引擎内部所有模型调用相同。小样本无显著性结论；未完成完整评测规划的 10 篇开发/20 篇测试、约 180 条主张、30 条修改样例及双人独立标注。未测文献召回、相关性、误报覆盖、成本或用户节时；证据指标仅定位文本，不验证语义、PDF 页码或完整引文质量。"
+}
