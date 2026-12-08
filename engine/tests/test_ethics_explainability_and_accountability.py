@@ -29,8 +29,17 @@ def test_forged_or_wrong_source_downgraded():
     sources = {source_key(a): SourceText("real method", "real method")}
     checked, anchors, downgraded = ground_verdicts([claim()], [a], sources, True)
     assert not anchors and downgraded == 1
-    assert checked[0].verdict == "abstained_insufficient_evidence" and not checked[0].supporting_anchor_ids
+    assert checked[0].verdict == "unsubstantiated" and checked[0].confidence <= 0.35
+    assert not checked[0].supporting_anchor_ids and not checked[0].opposing_anchor_ids
     assert ground_verdicts([claim()], [a], sources, False)[0][0].verdict == "supported"
+
+
+def test_an_opposing_anchor_alone_cannot_validate_a_positive_verdict():
+    v = claim().model_copy(update={"supporting_anchor_ids": ["missing"], "opposing_anchor_ids": ["a"]})
+    a = anchor("actual comparison")
+    checked, _, count = ground_verdicts([v], [a], {source_key(a): SourceText(a.quote, a.quote)}, True)
+    assert count == 1 and checked[0].verdict == "unsubstantiated" and checked[0].confidence <= 0.35
+    assert not checked[0].supporting_anchor_ids and checked[0].opposing_anchor_ids == ["a"]
 
 
 def test_low_confidence_and_toggle():

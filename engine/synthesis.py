@@ -6,13 +6,7 @@ from dataclasses import dataclass, field
 from contracts.schemas import CandidatePaperComparison, ClaimVerdict, EvidenceAnchor
 
 from .claim_extractor import DisputedClaim, StudyProfile
-from .deliberation import (
-    ABSTAIN,
-    EXTERNAL,
-    ClaimSources,
-    reported_result,
-    submission_evidence,
-)
+from .deliberation import EXTERNAL, ClaimSources, reported_result, submission_evidence
 from .ethics.evidence_locator import SourceText, source_key
 from .retriever import Literature, names_work, title_key, words
 
@@ -91,7 +85,7 @@ def stance_for(claim, comparison, included, known_baselines):
 
 def summarize(claim, supporting, opposing, missing_targets):
     if (not supporting and not opposing) or missing_targets:
-        return ("abstained_insufficient_evidence", 0.35,
+        return (None, 0.35,
                 "现有文本或候选文献不足以核对该主张的适用范围。", "请补充指定文献、已比较基线及原始实验设置。")
     if claim.dispute_type == "citation_dispute":
         if opposing and not supporting:
@@ -104,7 +98,7 @@ def summarize(claim, supporting, opposing, missing_targets):
         if opposing:
             return ("unsubstantiated", 0.88, "已列出的比较未覆盖较早公开且实验条件可比的工作，全面领先的表述证据不足。",
                     "补充同预算、同指标的直接比较，或将领先结论收窄到已测基线。")
-        return ("abstained_insufficient_evidence", 0.45, "现有材料可以界定比较范围，仍缺少直接成绩来确认全面领先。",
+        return (None, 0.35, "现有材料可以界定比较范围，仍缺少直接成绩来确认全面领先。",
                 "请补充对应实验表格和数值，核实领先的具体范围。")
     if supporting and opposing:
         return "partially_supported", 0.73, "部分候选可直接比较，另一些存在时间或协议差异。", "分别处理可比基线与同期或异构工作。"
@@ -204,22 +198,30 @@ def assess_claim(index: int, claim: DisputedClaim, profile: StudyProfile, title:
     if len(demands) > 1 and unjudged & identified:
         missing = True
     verdict, confidence, reasoning, recommendation = summarize(claim, supporting, opposing, missing)
-    direct = reported_result(claim, ctx, book.anchors) if verdict == ABSTAIN and not opposing else None
+    direct = reported_result(claim, ctx, book.anchors) if verdict is None and not opposing else None
     if direct:
         supporting = [direct]
         verdict, confidence = "supported", 0.88
         reasoning = "论文原文逐字报告了这项测量结果，可核实审稿意见对该结果的转述。"
         recommendation = "核对相应实验表中的评测设置和数值。"
-    if verdict != ABSTAIN:
+    ctx.rule_decision = verdict
+    if verdict is not None:
         reasoning += " ".join(examples.values())
     elif ctx.unresolved_targets:
         reasoning = "缺少以下指定工作的可核验原文：" + "、".join(ctx.unresolved_targets) + "。"
     elif missing and len(demands) > 1 and unjudged:
-        reasoning = "部分指定工作已有依据，其余工作的可比性仍待核实，无法据此判定整项要求。"
+        reasoning = "部分指定工作的比较条件仍待核实，现有材料不足以支持整项要求。"
     elif not compared and not ctx.primary:
         reasoning = "没有取得可核验的候选文献或与该意见对应的论文段落。"
     elif not supporting and not opposing:
         reasoning = "现有摘录未建立该意见所需的实验结果、比较条件或文献关系。"
+    if verdict is None:
+        if supporting and claim.source == "reviewer_claim":
+            verdict, confidence = "partially_supported", 0.60
+            reasoning = "已核实的文献支持这项要求的一部分。" + examples.get("supporting", "") + reasoning
+        else:
+            verdict = "unsubstantiated"
+            reasoning = "根据本次提供的证据，这项主张缺少依据。" + reasoning
     return ClaimVerdict(
         claim_id=f"C{index}", source=claim.source, original_statement=claim.quote,
         dispute_type=claim.dispute_type, verdict=verdict, confidence=confidence, reasoning=reasoning,

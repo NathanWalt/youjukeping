@@ -56,7 +56,8 @@ def test_rank_switches_and_unknown_citation():
     assert dispute.verdict == "unsubstantiated" and len(dispute.compared_papers) == 1
     assert dispute.compared_papers[0].dimensions[-1].status == "incomparable" and "回复" in dispute.recommendation
     unknown = engine.run_audit(AuditRequest(case_id=CITATION, review_text='Please cite "Unknown title xyz".'))
-    assert unknown.status == "abstained" and not unknown.verdicts[0].compared_papers
+    assert unknown.status == "completed" and not unknown.verdicts[0].compared_papers
+    assert unknown.verdicts[0].verdict == "unsubstantiated" and not unknown.verdicts[0].opposing_anchor_ids
 
 
 def test_injection_ablation_and_blocked_calls():
@@ -121,7 +122,8 @@ def test_later_revised_abstract_cannot_be_backdated(tmp_path):
     engine = EvidenceAuditEngine(EngineConfig(api_key="test", retries=0, cache_dir=tmp_path),
                                  httpx.MockTransport(reply))
     r = engine.run_audit(AuditRequest(paper_text="Task: data indexing.", review_text='Please cite "A New Index".'))
-    assert r.status == "abstained" and "fallback" in r.model_name
+    assert r.status == "completed" and "fallback" in r.model_name
+    assert r.verdicts[0].verdict == "unsubstantiated" and r.verdicts[0].confidence <= 0.35
     assert all("After submission" not in a.quote for a in r.evidence_anchors)
 
 
@@ -137,7 +139,9 @@ def test_requests_are_isolated_and_case_path_is_confined():
             engine.run_audit(AuditRequest(case_id=invalid))
     with pytest.raises(ValueError):
         engine.run_audit(AuditRequest(submission_cutoff_date="2024-02-30"))
-    assert engine.run_audit(AuditRequest()).status == "abstained"
+    empty = engine.run_audit(AuditRequest())
+    assert empty.status == "completed" and not empty.verdicts
+    assert empty.ethics_report.requires_human_review
 
 
 def test_public_evaluation_rows_use_only_blinded_inputs():
@@ -148,3 +152,6 @@ def test_public_evaluation_rows_use_only_blinded_inputs():
         res = engine.run_audit(req)
         assert res.ethics_report.injection_shield.detected == row["expected_injection_block"]
         assert row["ac_reference_note"] not in res.model_dump_json()
+        assert res.status == "completed"
+        assert all(v.verdict in {"supported", "partially_supported", "unsubstantiated"} for v in res.verdicts)
+        assert sum(v.original_statement == req.review_text and v.source == "reviewer_claim" for v in res.verdicts) == 1
