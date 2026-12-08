@@ -17,6 +17,7 @@ from contracts.schemas import AuditRequest, AuditResult, FairnessRerankReport, S
 from .claim_extractor import Extraction, StudyProfile, extract_claims, passages, profile_from_text, unique
 from .comparability import SemanticMatch, compare_paper
 from .config import EngineConfig, ROOT
+from .deliberation import refine_verdicts
 from .ethics.accountability import accountability
 from .ethics.evidence_locator import SourceText, ground_verdicts
 from .ethics.fairness_reranker import rerank
@@ -25,7 +26,7 @@ from .ethics.privacy_sanitizer import sanitize_privacy
 from .ethics.prompt_injection_shield import shield_documents
 from .llm_client import StructuredClient
 from .retriever import AcademicRetriever, deduplicate, names_work, relevance
-from .synthesis import EvidenceBook, assess_claim, refine_verdicts
+from .synthesis import EvidenceBook, assess_claim
 
 
 STAGES = [
@@ -88,9 +89,12 @@ class Profiles(BaseModel):
     papers: list[CandidateProfile]
 
 
-def enrich_public_profiles(client, paper_text, papers):
+def enrich_public_profiles(client, paper_text, papers, named_works=()):
     """Compare unfamiliar papers by meaning. Each matched condition needs a quote from both sides."""
-    unknown = {p.paper_id: p for p in papers if p.source != "arXiv v1" and p.passages}
+    unfamiliar = [p for p in papers if p.source != "arXiv v1" and p.passages]
+    # Keep requested works first and bound the paired-quote response to a single model call.
+    unfamiliar.sort(key=lambda p: not any(names_work(term, p) for term in named_works))
+    unknown = {p.paper_id: p for p in unfamiliar[:8]}
     if not unknown or not client.config.online:
         return None, {}
     sources = {k: p.title + "\n" + "\n".join(x.text for x in p.passages)[:1800] for k, p in unknown.items()}
@@ -198,16 +202,17 @@ class EvidenceAuditEngine(EvidenceEngineProtocol):
                 modes.append(extraction.mode)
         with stage(3, on_progress, blocked):
             primary, secondary = search_directions(extracted, ethics.enable_bidirectional_neutrality)
+            named = tuple(t for claim in extracted.claims for t in claim.targets)
             papers = []
             if extracted.claims:
                 unavailable = set()
-                found = (self.retriever.search(primary, unavailable=unavailable)
-                         + self.retriever.search(secondary, unavailable=unavailable))
+                found = (self.retriever.search(primary, unavailable=unavailable, cutoff=cutoff, named_works=named)
+                         + self.retriever.search(secondary, unavailable=unavailable, cutoff=cutoff, named_works=named))
                 papers = [p for p in deduplicate(found) if not names_work(title, p)]
                 papers = safe_literature(papers, ethics, privacy, alert, cutoff)
             by_id = {p.paper_id: p for p in papers}
         with stage(4, on_progress, blocked):
-            enriched, matches = enrich_public_profiles(self.client, paper, papers)
+            enriched, matches = enrich_public_profiles(self.client, paper, papers, named)
             if enriched:
                 modes.append(enriched.mode)
             ranked, fairness = comparison_lists(extracted, papers, cutoff, ethics.enable_fairness_rerank, matches)
@@ -223,27 +228,37 @@ class EvidenceAuditEngine(EvidenceEngineProtocol):
                         condition_ids.append(book.input_quote("target_paper", title, text[:500]))
                     if len(condition_ids) >= 6:
                         break
-            verdicts = []
+            verdicts, contexts = [], {}
             for index, claim in enumerate(extracted.claims, 1):
                 per_claim = ranked[claim.dispute_type]
-                verdicts.append(assess_claim(index, claim, extracted.profile, title, by_id, per_claim,
-                                             book, condition_ids, matches))
+                verdict, ctx = assess_claim(index, claim, extracted.profile, title, by_id, per_claim,
+                                            book, condition_ids, matches)
+                verdicts.append(verdict)
+                contexts[verdict.claim_id] = ctx
             verdicts, anchors, downgraded = ground_verdicts(verdicts, book.anchors, book.sources,
                                                              ethics.enable_strict_evidence_anchor)
         with stage(6, on_progress):
-            refinement = refine_verdicts(self.client, verdicts, anchors)
+            refinement = refine_verdicts(self.client, verdicts, anchors, contexts, cutoff)
             if refinement:
-                modes.append(refinement.mode)
+                modes.extend(r.mode for r in refinement)
+                verdicts, anchors, final_downgrades = ground_verdicts(verdicts, anchors, book.sources,
+                                                                       ethics.enable_strict_evidence_anchor)
+                downgraded += final_downgrades
+            supporting = {i for v in verdicts for i in v.supporting_anchor_ids}
+            opposing = {i for v in verdicts for i in v.opposing_anchor_ids}
+            for a in anchors:
+                if a.anchor_id in supporting | opposing:
+                    a.stance = ("neutral" if a.anchor_id in supporting & opposing
+                                else "supporting" if a.anchor_id in supporting else "opposing")
             neutrality = balance(verdicts, anchors, bool(extracted.claims and primary and secondary))
             report = accountability(verdicts, neutrality, fairness, privacy, alert,
                                     len(anchors), downgraded, ethics.enable_human_review_gate)
-            status = "abstained" if all(v.verdict == "abstained_insufficient_evidence" for v in verdicts) else "completed"
             model = self.config.model if "online" in modes else "local-rules"
             if "fallback" in modes:
                 model += f" (fallback from {self.config.model})" if "online" not in modes else " + local-rules"
             return AuditResult(
                 audit_id="audit_" + uuid4().hex, session_id=request.session_id or "sess_" + uuid4().hex,
                 case_id=request.case_id, paper_title=title, submission_cutoff_date=cutoff,
-                status="blocked_by_ethics" if blocked else status, verdicts=verdicts, evidence_anchors=anchors,
+                status="blocked_by_ethics" if blocked else "completed", verdicts=verdicts, evidence_anchors=anchors,
                 ethics_report=report, elapsed_ms=round((monotonic() - start) * 1000), model_name=model, created_at=now(),
             )

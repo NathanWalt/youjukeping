@@ -1,6 +1,7 @@
 """Search public scholarly metadata, preserving first disclosure dates and provenance."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from datetime import date
 import hashlib
 import json
@@ -157,32 +158,47 @@ class AcademicRetriever:
         self.config, self.transport = config, transport
         self.seed = [Literature.model_validate(x) for x in json.loads(seed.read_bytes())["papers"]]
 
-    def _cached_search(self, client: httpx.Client | None, source: str, terms: list[str], unavailable: set) -> list[Literature]:
+    def _cached_search(self, client: httpx.Client | None, source: str, terms: list[str], unavailable: set,
+                       cutoff: str | None = None, named: bool = False) -> list[Literature]:
         # One file per normalized request. Only public metadata is stored, never the search text.
-        digest = hashlib.sha256(json.dumps([source, terms], ensure_ascii=False).encode()).hexdigest()
+        key = [source, terms, cutoff, named] if cutoff or named else [source, terms]
+        digest = hashlib.sha256(json.dumps(key, ensure_ascii=False).encode()).hexdigest()
         path = self.config.cache_dir / (digest + ".json")
         try:
             return [Literature.model_validate(p) for p in json.loads(path.read_bytes())]
         except (OSError, ValueError, TypeError):
             pass
-        if client is None or source in unavailable:
+        provider = "arxiv" if source == "arxiv-v1" else source
+        if client is None or provider in unavailable:
+            if cutoff or named:
+                return self._cached_search(None, source, terms, unavailable)
             return []
         try:
-            if source == "arxiv":
-                clauses = [f'all:"{t}"' for t in terms]
-                response = client.get(ARXIV, params={"search_query": " OR ".join(clauses), "max_results": 12})
+            if provider == "arxiv":
+                if source == "arxiv-v1":
+                    params = {"id_list": ",".join(terms), "max_results": len(terms)}
+                else:
+                    clauses = [f'ti:"{t}"' if named and not re.search(r"\b(?:19|20)\d{2}\b", t) else f'all:"{t}"' for t in terms]
+                    query = " OR ".join(clauses)
+                    if cutoff:
+                        query = f"({query}) AND submittedDate:[199101010000 TO {cutoff.replace('-', '')}2359]"
+                    params = {"search_query": query, "max_results": 12}
+                response = client.get(ARXIV, params=params)
                 response.raise_for_status()
                 papers = parse_arxiv(response.content)
             else:
                 headers = {"x-api-key": self.config.s2_api_key} if self.config.s2_api_key else {}
                 fields = "title,abstract,publicationDate,citationCount,authors,url,externalIds"
-                response = client.get(S2, params={"query": terms[0], "fields": fields, "limit": 5}, headers=headers)
+                params = {"query": terms[0], "fields": fields, "limit": 5}
+                if cutoff:
+                    params["publicationDateOrYear"] = ":" + cutoff
+                response = client.get(S2, params=params, headers=headers)
                 response.raise_for_status()
                 papers = parse_s2(response.json())
         except httpx.HTTPError as exc:
             if not isinstance(exc, httpx.HTTPStatusError) or exc.response.status_code in {401, 403, 429} or exc.response.is_server_error:
-                unavailable.add(source)
-            return []
+                unavailable.add(provider)
+            return self._cached_search(None, source, terms, unavailable) if cutoff or named else []
         except (ValueError, ET.ParseError, TypeError, AttributeError):
             return []
         if papers:
@@ -200,26 +216,50 @@ class AcademicRetriever:
                     temp.unlink(missing_ok=True)
         return papers
 
-    def search(self, queries: list[str], limit: int = 12, unavailable: set | None = None) -> list[Literature]:
+    def search(self, queries: list[str], limit: int = 12, unavailable: set | None = None, *,
+               cutoff: str | None = None, named_works: tuple[str, ...] = ()) -> list[Literature]:
         terms = unique(re.sub(r'["\x00-\x1f]', " ", q).strip()[:150] for q in queries)[:6]
         if not terms:
             return []
         papers = list(self.seed)
         if unavailable is None:
             unavailable = set()
-        if self.config.online:
-            with httpx.Client(timeout=self.config.timeout, transport=self.transport) as client:
-                with ThreadPoolExecutor(max_workers=2) as pool:
-                    arxiv = pool.submit(self._cached_search, client, "arxiv", terms, unavailable)
-                    scholar = []
-                    for term in terms:
-                        scholar.extend(self._cached_search(client, "s2", [term], unavailable))
-                    papers.extend(arxiv.result())
-                    papers.extend(scholar)
-        else:
-            papers.extend(self._cached_search(None, "arxiv", terms, unavailable))
-            for term in terms:
-                papers.extend(self._cached_search(None, "s2", [term], unavailable))
-        scored = [(max(relevance(q, p) for q in terms), p) for p in deduplicate(papers)]
-        scored.sort(key=lambda pair: (-pair[0], pair[1].paper_id))
-        return [p for score, p in scored if score >= 0.4][:limit]
+        named = [t for t in terms if t in named_works]
+        topics = [t for t in terms if t not in named]
+        session = httpx.Client(timeout=self.config.timeout, transport=self.transport) if self.config.online else nullcontext(None)
+        with session as client, ThreadPoolExecutor(max_workers=1) as pool:
+            # Exact work lookups also find post-deadline publications, which can rebut an obligation.
+            # Cutoff-bounded topic search protects the limited recall budget from later neighbours.
+            for group, deadline, title_search in ((named, None, True), (topics, cutoff, False)):
+                if not group:
+                    continue
+                future = pool.submit(self._cached_search, client, "arxiv", group, unavailable, deadline, title_search)
+                for term in group:
+                    papers.extend(self._cached_search(client, "s2", [term], unavailable, deadline, title_search))
+                papers.extend(future.result())
+            scored = []
+            for p in deduplicate(papers):
+                exact = any(names_work(t, p) for t in named_works)
+                if cutoff and p.published_date and p.published_date > cutoff and not exact:
+                    continue
+                score = max(relevance(q, p) for q in terms)
+                if score >= 0.4:
+                    scored.append((not exact, -score, p.paper_id, p))
+            ranked = [entry[-1] for entry in sorted(scored, key=lambda entry: entry[:3])[:limit]]
+            if cutoff:
+                self._restore_early_versions(client, ranked, cutoff, unavailable)
+            return ranked
+
+    def _restore_early_versions(self, client, ranked, cutoff, unavailable):
+        stale = {p.paper_id: p for p in ranked if p.source == "arXiv" and p.published_date
+                 and p.published_date <= cutoff and p.passages and
+                 all(x.available_on and x.available_on > cutoff for x in p.passages)}
+        if not stale:
+            return
+        ids = [pid.removeprefix("arxiv:") + "v1" for pid in stale]
+        for first in self._cached_search(client, "arxiv-v1", ids, unavailable):
+            paper = stale.get(first.paper_id)
+            dates = [x.available_on for x in first.passages]
+            if (paper is not None and first.url.rsplit("/", 1)[-1] in ids and dates
+                    and all(d and d <= cutoff for d in dates)):
+                paper.url, paper.passages, paper.profile = first.url, first.passages, first.profile

@@ -58,6 +58,7 @@ class StructuredClient:
         )
         body = {
             "model": self.config.model,
+            "temperature": 0,
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": json.dumps(data, ensure_ascii=False)}],
             "response_format": {"type": "json_object"},

@@ -53,14 +53,18 @@ LLM_MODEL=deepseek-flash
 | 阶段 | 实现与行为 |
 | --- | --- |
 | 解析材料 | `audit_engine.py` 只选取推理所需的正文、审稿文字、标题和截稿日。`privacy_sanitizer.py` 遮盖隐私标识。`prompt_injection_shield.py` 在任何模型或检索调用前隔离文档指令。等长遮盖保留原始偏移。 |
-| 提取主张 | `claim_extractor.py` 分别抽取论文主张、审稿质疑、指定文献和实验条件，保留原句。 |
+| 提取主张 | `claim_extractor.py` 分别抽取论文主张、审稿质疑、指定文献和实验条件。指定争议类型时，同一意见中的前提、限定条件与参考文献一并保留。 |
 | 检索公开文献 | `neutrality_guard.py` 分别搜索可能遗漏的工作与已用基线、协议差异。`retriever.py` 解析 arXiv 和 Semantic Scholar 并合并重复文献。 |
 | 核对实验条件 | `comparability.py` 分项记录公开日期、任务、数据与指标、算力与协议。引用争议另查问题、方法、理论或数据的实质交集。模型提出的跨语言语义对应需要双方原文摘录。`fairness_reranker.py` 按内容计算公平名次。 |
-| 伦理核验 | `ethics/evidence_locator.py` 在指定来源内核验原文，计算左闭右开的字符区间。有页标时保留页码，有章节标题时补全章节。严格模式会把缺少有效依据的判断降为弃答。 |
-| 汇总评议 | `synthesis.py` 区分论文主张与审稿主张，生成可核验的建议。`ethics/accountability.py` 根据置信度、结论、同期边界和注入警报设置人工复核。六个开关沿用 `contracts.schemas.EthicsConfig`。 |
+| 伦理核验 | `ethics/evidence_locator.py` 在指定来源内核验原文，计算左闭右开的字符区间。有页标时保留页码，有章节标题时补全章节。严格模式检查证据方向；所需原文无法定位时，判断降为低置信度的“缺少依据”。 |
+| 汇总评议 | `synthesis.py` 核对候选文献与适用范围。`deliberation.py` 对每条已提取主张生成一个三选一判断。缺项、重复项或未通过证据校验的建议可进入一次补判，复核时逐字核对引文。模型不可用时由同一条主张的规则和证据生成判断。 |
 
 默认截稿日是 2024-10-01。按本项目的筛选口径，截稿前四个自然月到截稿日当天属于同期窗口，之后公开的工作排除出强制对比。仅知年份时保留未知。arXiv 已知在截稿后更新的摘要不能作为截稿前版本的实验依据。
 
-`supported` 和 `unsubstantiated` 的对象是各条 `original_statement`。同一篇被遗漏的文献可以削弱论文的全面领先主张，同时支持审稿人的补比请求。摘要缺少实验表时，引擎能指出比较范围的问题，具体胜负仍需直接成绩。离线模式的新领域覆盖取决于可核验的实验字段与本地文献覆盖。`model_name` 会标出使用的模型、本地规则或调用失败后的回退。
+每条 `original_statement` 使用 `supported`（支持）、`partially_supported`（部分支持）、`unsubstantiated`（缺少依据）之一。有可核验反证时，`opposing_anchor_ids` 列出反向摘录。如果所给材料无法证实任何实质部分，结论注明缺口、置信度最高为 0.35，默认进入人工复核。空反证栏表示没有已核实的反向摘录。服务的 `model_name` 会标出实际使用的模型、本地规则或调用失败后的回退。
 
 论文和审稿意见的 `char_span` 对应传入文本。外部文献的区间对应同一来源 URL 下按顺序拼接的已采集段落，以两个换行符分隔。外部锚点同时提供章节链接、具体引文和公开日期。PDF 元数据清理、文件销毁和复核日志写入由后端处理。
+
+主题检索使用截稿日期过滤，点名文献单独检索以核验实际公开时间。遇到稿后更新的 arXiv 摘要会尝试读取首版，并核对返回的版本号和段落时间。[arXiv API 手册](https://info.arxiv.org/help/api/user-manual.html) · [Semantic Scholar 接口文档](https://api.semanticscholar.org/api-docs/graphs)
+
+30 条 ICLR 争议在三选一模式下的覆盖率、AC 一致率及逐条结果见[三选一实测](benchmarks/2026-12-08-three-choice.md)。此前允许弃答时的表现见[上轮诊断](benchmarks/2026-12-08-abstentions.md)。
