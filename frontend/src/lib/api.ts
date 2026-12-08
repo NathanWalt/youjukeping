@@ -1,15 +1,20 @@
 import type {
   AuditRequest, AuditResult, PresetCaseDetail, PresetCaseSummary, SSEProgressEvent,
 } from "./contracts";
-import { caseSummary, demoCases, demoResults } from "./mockData";
+import { caseSummary, createDemoResult, demoCases } from "./mockData";
+import { validatePdf } from "./auditInput";
 import { consumeAuditStream } from "./sse";
 
 export type ApiMode = "real" | "mock";
 export interface HealthResponse { status: string; engine_mode: "real" | "fallback_stub"; version: string }
 // HealthResponse is defined in openapi_routes.md rather than types.ts.
+export interface UploadResponse {
+  session_id: string; paper_title: string; page_count: number;
+  extracted_text: string; metadata_stripped: boolean;
+}
 interface ClientOptions {
   mode?: ApiMode; baseUrl?: string; fetchImpl?: typeof fetch;
-  requestTimeoutMs?: number; streamTimeoutMs?: number; mockStepDelayMs?: number;
+  requestTimeoutMs?: number; streamTimeoutMs?: number; uploadTimeoutMs?: number; mockStepDelayMs?: number;
 }
 
 export class ApiError extends Error {
@@ -33,8 +38,8 @@ export function createApiClient(options: ClientOptions = {}) {
   const baseUrl = (options.baseUrl ?? configuredBaseUrl).replace(/\/+$/, "");
   const transport = options.fetchImpl ?? fetch;
 
-  async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSignal): Promise<T> {
-    const timeout = AbortSignal.timeout(options.requestTimeoutMs ?? 6000);
+  async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSignal, timeoutMs = options.requestTimeoutMs ?? 6000): Promise<T> {
+    const timeout = AbortSignal.timeout(timeoutMs);
     const activeSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     let response: Response;
     try { response = await transport(baseUrl + path, { ...init, signal: activeSignal }); }
@@ -67,6 +72,20 @@ export function createApiClient(options: ClientOptions = {}) {
       if (mode === "mock") return findCase(caseId);
       return request(`/cases/${encodeURIComponent(caseId)}`, {}, signal);
     },
+    async uploadSessionPdf(file: File, reviewText = "", signal?: AbortSignal): Promise<UploadResponse> {
+      signal?.throwIfAborted();
+      if (mode === "mock") throw new ApiError("离线演示不上传或解析 PDF，请粘贴正文或连接真实后端。");
+      await validatePdf(file);
+      signal?.throwIfAborted();
+      const body = new FormData(); body.append("file", file); body.append("review_text", reviewText);
+      const result = await request<UploadResponse>("/sessions/upload", { method: "POST", body }, signal, options.uploadTimeoutMs ?? 60000);
+      if (!result || typeof result.session_id !== "string" || !result.session_id.trim() ||
+          typeof result.paper_title !== "string" || typeof result.extracted_text !== "string" || !result.extracted_text.trim() ||
+          !Number.isInteger(result.page_count) || result.page_count < 1 || typeof result.metadata_stripped !== "boolean") {
+        throw new ApiError("后端没有返回有效的 PDF 解析结果，请检查文件后重试。");
+      }
+      return result;
+    },
     async streamAudit(
       payload: AuditRequest,
       onProgress: (event: SSEProgressEvent) => void,
@@ -77,8 +96,8 @@ export function createApiClient(options: ClientOptions = {}) {
       try {
         signal?.throwIfAborted();
         if (mode === "mock") {
-          const detail = findCase(payload.case_id ?? demoCases[0].case_id);
-          const result = structuredClone(demoResults.find(item => item.case_id === detail.case_id)!);
+          if (payload.case_id) findCase(payload.case_id);
+          const result = createDemoResult(payload);
           const stages: SSEProgressEvent["stage"][] = ["parse_document", "extract_claims", "retrieve_literature", "compare_conditions", "ethics_guardrails", "synthesize_verdict"];
           const titles = ["解析材料", "提取主张与争议", "多源学术检索", "时间锁与可比性核对", "六维伦理护栏审查", "生成有据评议"];
           for (let index = 0; index < stages.length; index++) {

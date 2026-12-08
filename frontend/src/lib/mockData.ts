@@ -13,16 +13,24 @@ export const demoResults: AuditResult[] = fixture.results.map(result => ({
   })),
 })) as AuditResult[];
 
-export function caseToAuditRequest(detail: PresetCaseDetail): AuditRequest {
-  // Explicit allowlist: never spread ac_reference_note into a model request.
-  return {
-    case_id: detail.case_id,
-    paper_title: detail.title,
-    paper_text: detail.paper_excerpt,
-    review_text: detail.review_excerpt,
-    submission_cutoff_date: detail.submission_cutoff_date,
-    dispute_type: detail.scenario_tag === "citation_dispute" ? "citation_dispute" : "missing_baseline",
-  };
+export function createDemoResult(request: AuditRequest): AuditResult {
+  const template = request.case_id ? demoResults.find(item => item.case_id === request.case_id) : demoResults[0];
+  if (!template) throw new Error("未找到该离线演示案例。");
+  const result = structuredClone(template);
+  result.paper_title = request.paper_title?.trim() || result.paper_title;
+  result.submission_cutoff_date = request.submission_cutoff_date ?? result.submission_cutoff_date;
+  if (!request.case_id) {
+    result.case_id = null;
+    result.paper_title = request.paper_title?.trim() || "自定义材料（离线演示）";
+    result.evidence_anchors = [];
+    result.ethics_report.explainability_verified_anchors = 0;
+    result.ethics_report.injection_shield = { detected: false, risk_level: "none", matched_patterns: [], sanitized_snippets: [], action_taken: "passed" };
+    result.verdicts[0].original_statement = request.dispute_type === "citation_dispute" ? request.review_text ?? "" : request.paper_text ?? "";
+    result.verdicts[0].source = request.dispute_type === "citation_dispute" ? "reviewer_claim" : "paper_claim";
+    result.verdicts[0].dispute_type = request.dispute_type === "citation_dispute" ? "citation_dispute" : "missing_baseline";
+    result.verdicts[0].reasoning = "当前仅回放离线流程，未分析编辑后的材料或执行所选护栏，不能据此作出学术判断。";
+  }
+  return result;
 }
 
 export function caseSummary(detail: PresetCaseDetail): PresetCaseSummary {
