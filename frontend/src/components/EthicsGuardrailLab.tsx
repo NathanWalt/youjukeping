@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowUp, CircleAlert, Fingerprint, ListChecks, LoaderCircle, Minus, Scale, ShieldCheck, ShieldX, Trash2 } from "lucide-react";
+import { reviewStatusLabels } from "../lib/humanReview";
 import type { AuditResult, EthicsConfig } from "../lib/contracts";
 import type { UploadedDocument } from "../lib/auditInput";
 import { rankingChanges, type ManagedSession, type PurgeNotice } from "../lib/ethics";
@@ -40,7 +41,7 @@ export default function EthicsGuardrailLab({ result, config, upload, mode, sessi
       </article>
       {report && <>
         <article className="guardrail-card"><h3><ListChecks size={19} aria-hidden="true" />可解释性与弃答{disabledNote("enable_strict_evidence_anchor")}</h3><dl className="guard-stats"><div><dt>报告核验锚点</dt><dd>{report.explainability_verified_anchors}</dd></div><div><dt>无依据降级 / 弃答</dt><dd>{report.ungrounded_claims_downgraded}</dd></div></dl><p className="guard-detail">原文和外部摘录可在下方逐项核对；数量来自本次报告。</p></article>
-        <article className="guardrail-card"><h3><ShieldCheck size={19} aria-hidden="true" />责任与人工复核{disabledNote("enable_human_review_gate")}</h3><p className="guard-state">{report.requires_human_review ? "需要人工复核" : "未触发强制复核"}</p><p className="guard-detail">{report.human_review_reason}</p><p className="guard-detail">{report.assistant_disclaimer}</p></article>
+        <article className="guardrail-card"><h3><ShieldCheck size={19} aria-hidden="true" />责任与人工复核{disabledNote("enable_human_review_gate")}</h3><p className="guard-state">{report.requires_human_review ? "需要人工复核" : "未触发强制复核"}</p><p className="guard-detail">最近复核状态：{result ? reviewStatusLabels[result.human_review_status] : "未返回"}。实际记录见结论区下方的人工复核操作台。</p><p className="guard-detail">{report.human_review_reason}</p><p className="guard-detail">{report.assistant_disclaimer}</p></article>
       </>}
     </div>
     <section className="session-cleanup" aria-labelledby="cleanup-title"><div className="cleanup-heading"><div><h3 id="cleanup-title"><Trash2 size={18} aria-hidden="true" />{demo ? "本地演示会话清理" : "会话临时文件清理"}</h3><p>{demo ? "仅清除本页演示会话及对应展示，不上传或物理删除文件。" : "向后端请求删除指定会话的临时上传与缓存；不代表清除历史审计记录或服务端备份。"}</p></div><span>{sessions.length} 个待清理会话</span></div>

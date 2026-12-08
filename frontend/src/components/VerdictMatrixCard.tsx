@@ -9,7 +9,7 @@ import EvidenceAnchorButton from "./EvidenceAnchorButton";
 
 interface Props {
   verdict: ClaimVerdict; anchors: EvidenceAnchor[]; cutoffDate: string;
-  selectedId?: string; onSelect: (anchor: EvidenceAnchor) => void; demo: boolean;
+  selectedId?: string; onSelect: (anchor: EvidenceAnchor) => void; demo: boolean; reviewStatus?: string;
 }
 
 function ComparisonStatus({ status }: { status: ComparabilityStatus }) {
@@ -17,7 +17,7 @@ function ComparisonStatus({ status }: { status: ComparabilityStatus }) {
   return <span className="comparison-status" data-status={status}><Icon size={14} aria-hidden="true" />{comparabilityLabels[status] ?? "信息不足"}</span>;
 }
 
-export default function VerdictMatrixCard({ verdict, anchors, cutoffDate, selectedId, onSelect, demo }: Props) {
+export default function VerdictMatrixCard({ verdict, anchors, cutoffDate, selectedId, onSelect, demo, reviewStatus }: Props) {
   const id = useId();
   const badge = verdictLabels[verdict.verdict] ?? { label: "判定待核实", english: "Unverified", tone: "abstained" };
   const confidence = confidencePercent(verdict.confidence);
@@ -49,6 +49,7 @@ export default function VerdictMatrixCard({ verdict, anchors, cutoffDate, select
 
   return <article className="verdict-matrix-card" aria-labelledby={`${id}-title`}>
     <div className="verdict-heading"><div><span className="claim-source">{verdict.source === "paper_claim" ? "论文主张" : "审稿意见"} · {verdict.dispute_type === "citation_dispute" ? "引用争议" : "遗漏基线"}</span><h3 id={`${id}-title`}>待核查表述</h3></div><span className="verdict-badge" data-tone={badge.tone}>{badge.label}<small>{badge.english}</small></span></div>
+    {reviewStatus && <p className="claim-review-status" role="status">人工复核：{reviewStatus}</p>}
     <blockquote className="claim-statement">{verdict.original_statement}</blockquote>
     <div className="confidence-heading"><span>{demo ? "示例置信度" : "模型置信度"}</span><strong>{confidence === null ? "未提供有效值" : `${confidence}%`}</strong></div>
     {confidence !== null && <div className="confidence-track" role="meter" aria-label={demo ? "示例置信度" : "模型置信度"} aria-valuemin={0} aria-valuemax={100} aria-valuenow={confidence} aria-valuetext={`${confidence}%，不等于判断准确率`}><span style={{ width: `${confidence}%` }} /></div>}
