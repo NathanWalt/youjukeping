@@ -240,7 +240,7 @@ class EvidenceAuditEngine(EvidenceEngineProtocol):
         with stage(6, on_progress):
             refinement = refine_verdicts(self.client, verdicts, anchors, contexts, cutoff)
             if refinement:
-                modes.append(refinement.mode)
+                modes.extend(r.mode for r in refinement)
                 verdicts, anchors, final_downgrades = ground_verdicts(verdicts, anchors, book.sources,
                                                                        ethics.enable_strict_evidence_anchor)
                 downgraded += final_downgrades

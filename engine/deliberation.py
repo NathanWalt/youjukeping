@@ -80,6 +80,18 @@ class Assessments(BaseModel):
     assessments: list[Assessment]
 
 
+class CheckedFinding(Finding):
+    cited_quotes: dict[str, str] = Field(description="One exact informative excerpt per anchor ID, keyed by that ID")
+
+
+class CheckedAssessment(Assessment):
+    findings: list[CheckedFinding]
+
+
+class CheckedAssessments(BaseModel):
+    assessments: list[CheckedAssessment]
+
+
 INSTRUCTION = """Evaluate each entire disputed statement, respecting its speaker and qualifications.
 For each material clause distinguish (a) what the submission actually reports, (b) what its stated
 method or experiment design implies about a reviewer's concern/request, and (c) claims of omission,
@@ -110,6 +122,10 @@ def valid_finding(finding, verdict, sources, anchors):
     public = [sources.literature[i] for i in finding.anchor_ids if i in sources.literature]
     if len(primary) + len(public) != len(finding.anchor_ids):
         return False
+    if isinstance(finding, CheckedFinding) and (
+            set(finding.cited_quotes) != set(finding.anchor_ids) or
+            any(len(q.strip()) < 6 or q not in anchors[i].quote for i, q in finding.cited_quotes.items())):
+        return False
     if finding.basis == "external_work":
         if not public:
             return False
@@ -117,6 +133,9 @@ def valid_finding(finding, verdict, sources, anchors):
             return all(p.is_prior_to_cutoff and p.overall_comparability != "incomparable" for p in public)
         return all(p.is_prior_to_cutoff is not None for p in public)
     if not primary or public or verdict.source != "reviewer_claim":
+        return False
+    if sources.unresolved_targets and any(passage_terms(finding.clause) <= passage_terms(t)
+                                          for t in sources.unresolved_targets):
         return False
     # Directly reported head-to-head experiments can refute a purported omission of that named work.
     if EXTERNAL.search(finding.clause):
@@ -176,7 +195,7 @@ def apply_assessment(opinion, verdict, sources, anchors):
 
 def refine_verdicts(client, verdicts, anchors, contexts, cutoff):
     if not client.config.online:
-        return None
+        return []
     evidence = {a.anchor_id: a for a in anchors if a.char_span is not None}
     payload = []
     for v in verdicts:
@@ -191,10 +210,12 @@ def refine_verdicts(client, verdicts, anchors, contexts, cutoff):
             "conditions": [{"title": p.title, "dimensions": [d.model_dump(include={"dimension", "status", "summary"})
                                                                for d in p.dimensions]} for p in candidates.values()]})
     if not payload:
-        return None
+        return []
     result = client.complete(INSTRUCTION, {"submission_cutoff": cutoff, "claims": payload}, Assessments,
                              lambda: Assessments(assessments=[]))
     by_id = {v.claim_id: v for v in verdicts}
+    inputs = {p["claim_id"]: p for p in payload}
+    recheck = {}
     seen = set()
     for opinion in result.value.assessments:
         if opinion.claim_id in by_id and opinion.claim_id not in seen:
@@ -202,5 +223,30 @@ def refine_verdicts(client, verdicts, anchors, contexts, cutoff):
             rejected = apply_assessment(opinion, item, contexts[opinion.claim_id], evidence)
             if rejected and item.verdict == ABSTAIN:
                 item.reasoning += rejected
+                if opinion.verdict != ABSTAIN and any(valid_finding(f, item, contexts[item.claim_id], evidence)
+                                                       for f in opinion.findings):
+                    recheck[item.claim_id] = (opinion.verdict, {**inputs[item.claim_id], "verification_issue": rejected})
             seen.add(opinion.claim_id)
-    return result
+    if not recheck:
+        return [result]
+    # One bounded verification call for a mixed or poorly cited answer. Re-assess each material
+    # part independently. Nothing from the rejected opinion becomes evidence for the next call.
+    checked = client.complete(INSTRUCTION + """
+An earlier evidence check failed. Read the sources afresh. Decompose a compound review into the
+smallest meaningful verbatim clauses and check them individually. Omit unresolved clauses from
+findings and describe their limits in reasoning. Absence of evidence is not an opposing finding.
+For EACH retained anchor, copy an exact excerpt into cited_quotes under that same ID. A paper_report
+or experimental_scope finding requires independent target_paper passages only. An external_work
+finding needs an actual external_literature passage for the correct work; include target passages
+too if needed. Never infer a missing baseline, a small sample count, a prior-art claim or poor
+performance from abstract silence. Use plain Chinese explanations without quoted paraphrases.
+For partial support establish at least one material facet affirmatively and identify the unresolved
+facet. A mere title or topical similarity is insufficient. If the independent material does not
+resolve a facet, abstain with no findings.""",
+        {"submission_cutoff": cutoff, "claims": [entry for _, entry in recheck.values()]},
+        CheckedAssessments, lambda: CheckedAssessments(assessments=[]))
+    for opinion in checked.value.assessments:
+        previous = recheck.pop(opinion.claim_id, None)
+        if previous and opinion.verdict in {previous[0], "partially_supported", ABSTAIN}:
+            apply_assessment(opinion, by_id[opinion.claim_id], contexts[opinion.claim_id], evidence)
+    return [result, checked]
