@@ -9,7 +9,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from backend.app.api.sessions import router as sessions_router
 from backend.app.config import BackendConfig
+from backend.app.services.session_sandbox import SessionSandbox
 
 VERSION = "0.1.0"
 
@@ -37,6 +39,7 @@ def create_app(config: BackendConfig | None = None) -> FastAPI:
         version=VERSION,
     )
     app.state.config = cfg
+    app.state.sandbox = SessionSandbox(cfg.runtime_sandbox_dir)
 
     app.add_middleware(
         CORSMiddleware,
@@ -82,6 +85,7 @@ def create_app(config: BackendConfig | None = None) -> FastAPI:
             "llm_model": llm_model,
         }
 
+    app.include_router(sessions_router)
     return app
 
 
