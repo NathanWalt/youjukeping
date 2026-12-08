@@ -50,3 +50,38 @@ def test_public_snapshot_and_rate_limit(tmp_path):
 @pytest.mark.parametrize("raw", [None, "", "2023", "2023-02-29", "not a date"])
 def test_unknown_date_is_never_invented(raw):
     assert normalize_date(raw) is None
+
+
+def test_topic_cutoff_named_work_and_historical_abstract(tmp_path):
+    seed = tmp_path / "seed.json"
+    seed.write_text('{"papers":[]}')
+    requests = []
+    def entry(key, version, title, abstract, first, updated):
+        return (f"<entry><id>https://arxiv.org/abs/{key}v{version}</id><title>{title}</title>"
+                f"<published>{first}</published><updated>{updated}</updated><summary>{abstract}</summary></entry>")
+    def reply(req):
+        q = req.url.params
+        requests.append((req.url.host, dict(q)))
+        if req.url.host != "export.arxiv.org":
+            return httpx.Response(200, json={"data": []})
+        if "id_list" in q:
+            assert q["id_list"] == "2310.00001v1"
+            data = entry("2310.00001", 1, "Robot motion", "The original experiment.", "2023-10-12", "2023-10-12")
+        elif "submittedDate" in q["search_query"]:
+            assert "202410012359" in q["search_query"]
+            data = entry("2310.00001", 3, "Robot motion", "A later experiment.", "2023-10-12", "2026-06-02")
+            data += entry("2501.00002", 1, "Robot motion survey", "Background.", "2025-01-02", "2025-01-02")
+        else:
+            assert 'ti:"FutureBot"' in q["search_query"]
+            data = entry("2501.00003", 1, "FutureBot", "Future work.", "2025-01-03", "2025-01-03")
+        return httpx.Response(200, text='<feed xmlns="http://www.w3.org/2005/Atom">' + data + '</feed>')
+    cfg = EngineConfig(api_key="test", cache_dir=tmp_path / "cache")
+    terms = ["FutureBot", "robot motion"]
+    kwargs = {"cutoff": "2024-10-01", "named_works": ("FutureBot",)}
+    retrieved = AcademicRetriever(cfg, httpx.MockTransport(reply), seed).search(terms, **kwargs)
+    assert [p.title for p in retrieved] == ["FutureBot", "Robot motion"]
+    assert retrieved[1].passages[0].text == "The original experiment." and retrieved[1].url.endswith("v1")
+    assert any(q.get("publicationDateOrYear") == ":2024-10-01" for _, q in requests)
+    assert any(q.get("query") == "FutureBot" and "publicationDateOrYear" not in q for _, q in requests)
+    offline = AcademicRetriever(EngineConfig(offline=True, cache_dir=cfg.cache_dir), seed=seed)
+    assert offline.search(terms, **kwargs) == retrieved

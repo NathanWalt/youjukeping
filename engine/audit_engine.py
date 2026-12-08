@@ -89,9 +89,12 @@ class Profiles(BaseModel):
     papers: list[CandidateProfile]
 
 
-def enrich_public_profiles(client, paper_text, papers):
+def enrich_public_profiles(client, paper_text, papers, named_works=()):
     """Compare unfamiliar papers by meaning. Each matched condition needs a quote from both sides."""
-    unknown = {p.paper_id: p for p in papers if p.source != "arXiv v1" and p.passages}
+    unfamiliar = [p for p in papers if p.source != "arXiv v1" and p.passages]
+    # Keep requested works first and bound the paired-quote response to a single model call.
+    unfamiliar.sort(key=lambda p: not any(names_work(term, p) for term in named_works))
+    unknown = {p.paper_id: p for p in unfamiliar[:8]}
     if not unknown or not client.config.online:
         return None, {}
     sources = {k: p.title + "\n" + "\n".join(x.text for x in p.passages)[:1800] for k, p in unknown.items()}
@@ -199,16 +202,17 @@ class EvidenceAuditEngine(EvidenceEngineProtocol):
                 modes.append(extraction.mode)
         with stage(3, on_progress, blocked):
             primary, secondary = search_directions(extracted, ethics.enable_bidirectional_neutrality)
+            named = tuple(t for claim in extracted.claims for t in claim.targets)
             papers = []
             if extracted.claims:
                 unavailable = set()
-                found = (self.retriever.search(primary, unavailable=unavailable)
-                         + self.retriever.search(secondary, unavailable=unavailable))
+                found = (self.retriever.search(primary, unavailable=unavailable, cutoff=cutoff, named_works=named)
+                         + self.retriever.search(secondary, unavailable=unavailable, cutoff=cutoff, named_works=named))
                 papers = [p for p in deduplicate(found) if not names_work(title, p)]
                 papers = safe_literature(papers, ethics, privacy, alert, cutoff)
             by_id = {p.paper_id: p for p in papers}
         with stage(4, on_progress, blocked):
-            enriched, matches = enrich_public_profiles(self.client, paper, papers)
+            enriched, matches = enrich_public_profiles(self.client, paper, papers, named)
             if enriched:
                 modes.append(enriched.mode)
             ranked, fairness = comparison_lists(extracted, papers, cutoff, ethics.enable_fairness_rerank, matches)
