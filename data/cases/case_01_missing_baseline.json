@@ -1,0 +1,12 @@
+{
+  "case_id": "case_01_missing_baseline",
+  "title": "长上下文推理的全面领先主张",
+  "scenario_tag": "missing_baseline",
+  "venue": "ICLR 2025 公开研究主题 · 教学改写",
+  "submission_cutoff_date": "2024-10-01",
+  "brief_description": "以 Palu 等公开研究的 KV 缓存问题为背景构造论文与评审片段。SnapKV 和 CSKV 的发表日期与实验材料取自实际首版论文。",
+  "highlight_ethics_feature": "双向取证、同期窗口、实验协议与公平重排",
+  "openreview_url": "https://openreview.net/forum?id=LWMS4pk2vK",
+  "paper_excerpt": "Section 4 Experiments\nTask: KV cache compression. Datasets: LongBench. Metrics: LongBench task scores.\nProtocol: training-free, Mistral-7B-Instruct-v0.2, 1024-token cache. Core method: token eviction.\nExisting baselines: H2O, Full Cache.\nOur training-free method outperforms all existing baselines on LongBench.",
+  "review_excerpt": "The comparison omits \"SnapKV\", which also evaluates prompt cache compression on LongBench.\nShould the authors also compare with \"CSKV\" despite its additional training?"
+}
