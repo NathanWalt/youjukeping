@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from contracts.schemas import AuditResult, PresetCaseDetail
+from contracts.schemas import AuditResult, BenchmarkSummary, PresetCaseDetail
 
 fixture_path = Path(__file__).resolve().parents[1] / "src/lib/fixtures/demo.json"
 fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
@@ -41,4 +41,8 @@ for item in fixture["results"]:
             assert source[start:end] == anchor.quote
 labels = {verdict["verdict"] for result in fixture["results"] for verdict in result["verdicts"]}
 assert labels == {"supported", "unsubstantiated", "partially_supported", "abstained_insufficient_evidence"}
-print(f"Validated {len(cases)} demo cases, {len(fixture['results'])} results and all verdict/matrix references against shared contracts.")
+benchmark = BenchmarkSummary.model_validate_json((fixture_path.parent / "benchmark.json").read_text(encoding="utf-8"))
+assert {method.method_id for method in benchmark.methods} == {"vanilla_llm", "youjukeping_agent"}
+assert benchmark.conditions.excluded_ambiguous_count <= benchmark.conditions.evaluated_disputes_count
+assert "offline" in benchmark.conditions.base_model_name
+print(f"Validated {len(cases)} demo cases, {len(fixture['results'])} results, benchmark summary and all verdict/matrix references against shared contracts.")

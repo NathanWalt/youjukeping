@@ -12,6 +12,7 @@ import AuditEvidencePanel from "./AuditEvidencePanel";
 import { closeProgress, initialProgress, recordProgress } from "../lib/auditProgress";
 import type { SourceTexts } from "../lib/evidence";
 import EthicsGuardrailLab from "./EthicsGuardrailLab";
+import BenchmarkDashboard from "./BenchmarkDashboard";
 import { rememberSession, sessionAffectsCurrent, type ManagedSession, type PurgeNotice } from "../lib/ethics";
 
 type Connection = "loading" | "ready" | "unavailable";
@@ -285,12 +286,9 @@ export default function Workbench() {
             <AuditEvidencePanel key={`${mode}:${result.audit_id}`} review={{ api, disabled: purgingId !== null || busy || pending !== null, onBusyChange: setReviewBusy, onStatusChange: updateReviewStatus }} result={result} selectedId={selection?.anchor.anchor_id} onSelect={selectAnchor} demo={mode === "mock"} />
           </div>}
           <div className="scope-note"><CircleHelp size={17} aria-hidden="true" /><p>上传或编辑材料后，请核对截止日期与核查范围；核查结论仍需结合原文人工确认。</p></div>
-        </> : <section className="panel benchmark-panel" aria-labelledby="benchmark-title">
-          <div className="panel-header"><div><span className="eyebrow">BENCHMARK TRANSPARENCY</span><h2 id="benchmark-title">AC 参考判断评测</h2></div><FlaskConical size={25} aria-hidden="true" /></div>
-          <div className="benchmark-empty"><FlaskConical size={35} aria-hidden="true" /><h3>评测看板待接入</h3><p>评测看板尚未开放。完成评测后，将在这里展示方法对比、测试条件与指标说明。</p></div>
-        </section>}
+        </> : <BenchmarkDashboard key={mode} api={api} />}
       </main>
-      <footer className="footer"><span>有据可评 · YouJuKePing</span><span>查文献 · 对条件 · 定位原文 · 审慎评议</span><span>核查工作台 / 0.6</span></footer>
+      <footer className="footer"><span>有据可评 · YouJuKePing</span><span>查文献 · 对条件 · 定位原文 · 审慎评议</span><span>核查工作台 / 0.8</span></footer>
     </div>
   );
 }

@@ -1,9 +1,10 @@
 import type {
-  AuditRequest, AuditResult, HumanReviewActionRequest, HumanReviewRecord, PresetCaseDetail, PresetCaseSummary, SessionPurgeResponse, SSEProgressEvent,
+  AuditRequest, AuditResult, BenchmarkSummary, HumanReviewActionRequest, HumanReviewRecord, PresetCaseDetail, PresetCaseSummary, SessionPurgeResponse, SSEProgressEvent,
 } from "./contracts";
-import { caseSummary, createDemoResult, demoCases } from "./mockData";
+import { caseSummary, createDemoResult, demoBenchmark, demoCases } from "./mockData";
 import { validatePdf } from "./auditInput";
 import { validateReviewHistory, validateReviewReceipt, validateReviewRequest } from "./humanReview";
+import { validateBenchmarkSummary } from "./benchmark";
 import { consumeAuditStream } from "./sse";
 
 export type ApiMode = "real" | "mock";
@@ -133,6 +134,13 @@ export function createApiClient(options: ClientOptions = {}) {
       const history = await request<HumanReviewRecord[]>(`/reviews/${encodeURIComponent(auditId)}/history`, {}, signal);
       validateReviewHistory(history, auditId);
       return history;
+    },
+    async fetchBenchmarkSummary(signal?: AbortSignal): Promise<BenchmarkSummary> {
+      signal?.throwIfAborted();
+      const summary: unknown = mode === "mock" ? structuredClone(demoBenchmark) : await request("/eval/summary", { cache: "no-store" }, signal);
+      signal?.throwIfAborted();
+      validateBenchmarkSummary(summary);
+      return summary;
     },
     async streamAudit(
       payload: AuditRequest,
