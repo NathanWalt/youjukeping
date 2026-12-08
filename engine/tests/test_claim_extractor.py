@@ -59,3 +59,13 @@ def test_model_subclause_adds_only_works_named_inside_that_review_unit():
         lambda _: httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(value)}}]})))
     res = extract_claims("Experimental setup.", first + "\n\n" + second, "missing_baseline", client)
     assert [(c.quote, c.targets) for c in res.value.claims] == [(first, ["FluxNet"]), (second, ["WaveTree"])]
+
+
+def test_comprehensive_keeps_implicit_disputes_and_ignores_empty_headings():
+    review = "The reported latency seems optimistic.\n\nThe novelty of the estimator is unclear."
+    claims = extract_local("", review, "comprehensive").claims
+    assert [(c.dispute_type, c.quote) for c in claims] == [
+        ("missing_baseline", "The reported latency seems optimistic."),
+        ("citation_dispute", "The novelty of the estimator is unclear."),
+    ]
+    assert not extract_local("", "# Results\n\nThank you.", "comprehensive").claims
