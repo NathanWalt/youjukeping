@@ -602,3 +602,34 @@ def test_same_origin_dev_proxy_preserves_owner_cookie_across_upload_audit_and_pu
         assert aud.status_code == 200
         purge = browser.delete(f"/api/v1/sessions/{sid}/purge")
         assert purge.status_code == 200
+
+
+def test_legacy_sqlite_schema_without_owner_hash_auto_migrates(tmp_path: Path) -> None:
+    import sqlite3
+    from backend.app.storage.audit_store import AuditStore
+
+    db_file = tmp_path / "legacy_audit.db"
+    conn = sqlite3.connect(str(db_file))
+    conn.execute(
+        """
+        CREATE TABLE audit_runs (
+            audit_id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            case_id TEXT,
+            paper_title TEXT NOT NULL,
+            status TEXT NOT NULL,
+            human_review_status TEXT NOT NULL,
+            result_json TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    store = AuditStore(db_file)
+    sample = FallbackStubEngine().run_audit(AuditRequest(paper_text="Legacy migration test."))
+    store.save_audit_result(sample, owner_hash="owner_abc")
+    loaded = store.get_audit_result(sample.audit_id, requester_owner_hash="owner_abc")
+    assert loaded is not None
+    assert loaded.audit_id == sample.audit_id
