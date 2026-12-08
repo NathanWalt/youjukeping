@@ -244,7 +244,7 @@ export default function Workbench() {
           <div className="benchmark-empty"><FlaskConical size={35} aria-hidden="true" /><h3>评测看板待接入</h3><p>评测看板尚未开放。完成评测后，将在这里展示方法对比、测试条件与指标说明。</p></div>
         </section>}
       </main>
-      <footer className="footer"><span>有据可评 · YouJuKePing</span><span>查文献 · 对条件 · 定位原文 · 审慎评议</span><span>核查工作台 / 0.3</span></footer>
+      <footer className="footer"><span>有据可评 · YouJuKePing</span><span>查文献 · 对条件 · 定位原文 · 审慎评议</span><span>核查工作台 / 0.4</span></footer>
     </div>
   );
 }
