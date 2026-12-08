@@ -119,3 +119,27 @@ def test_shared_acronym_needs_identifying_evidence_before_dates_are_used():
     assert resolve_requested_works(["ABZ"], ranked[:1], works) == (set(), ["ABZ"])
     assert resolve_requested_works(["ABZ"], ranked, works) == ({"prior"}, [])
     assert resolve_requested_works([unrelated.title], ranked, works) == ({"new"}, [])
+
+
+@pytest.mark.parametrize("correct_quote", [True, False])
+def test_partial_recovery_requires_an_independently_verified_clause_and_excerpt(tmp_path, correct_quote):
+    paper = "We tested precisely three robots indoors."
+    review = 'The indoor test used three robots. Please cite "Unseen Motion Paper".'
+    calls = []
+    def assess(c):
+        anchor = c["evidence"][0]["anchor_id"]
+        item = opinion(c, "partially_supported", "supporting", [anchor], clause="The indoor test used three robots.")
+        if "verification_issue" not in c:
+            item["findings"].append({"clause": 'Please cite "Unseen Motion Paper".', "basis": "external_work",
+                                     "stance": "opposing", "anchor_ids": [anchor]})
+        else:
+            item["findings"][0]["cited_quotes"] = {anchor: paper if correct_quote else "We tested thirty robots."}
+        calls.append(c)
+        return item
+    v, result, _ = online_audit(tmp_path, paper, review, assess, "citation_dispute")
+    assert len(calls) == 2 and "verification_issue" in calls[-1]
+    if correct_quote:
+        assert v.verdict == "partially_supported" and len(v.supporting_anchor_ids) == 1 and not v.opposing_anchor_ids
+        assert next(a for a in result.evidence_anchors if a.anchor_id == v.supporting_anchor_ids[0]).quote == paper
+    else:
+        assert v.verdict == ABSTAIN and not v.supporting_anchor_ids
