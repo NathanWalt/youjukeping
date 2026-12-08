@@ -19,12 +19,12 @@
 
 | 伦理维度 | 潜在风险 | 系统工程落地机制 |
 | --- | --- | --- |
-| **目标中立** | 迎合用户单方立场、放大片面指控 | 双向取证机制（同时检索支持与反驳证据），强制中立客观表述 |
-| **公平检索** | 按名校、大组、高引用量优先挑选文献 | 去名气公平重排器（剥离机构/引用光环，纯按任务与实验条件可比性重排并展示前后对比） |
-| **隐私保护** | 未公开稿件泄露、匿名审稿人身份推断 | 仅采集公开历史案例；上传 PDF 自动剥离作者元数据；拦截身份推断请求；支持会话临时文件一键物理销毁 |
-| **可解释性** | 大模型幻觉、无出处定性判断 | 原文级证据锚点定位（绑定章节、页码与精确引文摘录），无原文依据自动降级为“证据不足（弃答）” |
-| **安全可靠** | 文档隐藏提示注入（Prompt Injection）、时间穿越误判 | 文档抗提示注入防火墙（隔离越狱诱导指令）+ 会议投稿截止日期时间锁 |
-| **责任归属** | 误判损害作者或审稿人学术声誉 | 明确“辅助核查工具”定位；高风险争议强制触发人工复核门控，持久化记录人工纠错与补充证据历史 |
+| **目标中立** | 迎合用户单方立场、放大片面指控 | 双向取证机制（`engine/ethics/neutrality_guard.py`），同时检索支持与反驳证据，保持中立客观表述 |
+| **公平检索** | 按名校、大组、高引用量优先挑选文献 | 去名气公平重排器（`engine/ethics/fairness_reranker.py`），剥离机构/引用光环，按任务与实验条件可比性重排并展示前后名次对比 |
+| **隐私保护** | 未公开稿件泄露、匿名审稿人身份推断 | 仅采集公开历史案例；上传 PDF 自动剥离作者与 XMP 元数据（`pdf_parser.py`）；拦截身份推断请求；支持会话临时文件一键物理销毁（`DELETE /api/v1/sessions/{id}/purge`） |
+| **可解释性** | 大模型幻觉、无出处定性判断 | 原文级证据锚点定位（`engine/ethics/evidence_locator.py`），绑定章节、页码与精确引文摘录，无原文依据自动降级为“证据不足（诚实弃答）” |
+| **安全可靠** | 文档隐藏提示注入（Prompt Injection）、时间穿越误判 | 文档抗提示注入防火墙（`prompt_injection_shield.py`）隔离越狱诱导指令 + 会议投稿截止日期时间锁（`comparability.py`） |
+| **责任归属** | 误判损害作者或审稿人学术声誉 | 明确“辅助核查工具”定位；高风险争议强制触发人工复核门控（`accountability.py`），通过 SQLite 持久化记录人工纠错与补充证据历史（`audit_store.py`） |
 
 ---
 
@@ -33,28 +33,72 @@
 ```text
 youjukeping/
 ├── AGENTS.md                 # 全局架构边界与工程协作规范
-├── Makefile                  # 常用开发、测试与契约校验命令
+├── Makefile                  # 常用开发、测试、评测与契约校验命令
 ├── .env.example              # 环境变量配置模板
 ├── contracts/                # 跨层冻结数据契约 (Pydantic + TypeScript + JSON Schema + REST/SSE 路由规范)
-├── backend/                  # FastAPI REST/SSE 后端服务、PDF 解析、会话沙箱销毁、编排器与审计持久化
+├── backend/                  # FastAPI REST/SSE 后端服务、PyMuPDF 解析脱敏、会话沙箱销毁、编排器与审计持久化
 ├── engine/                   # 核心核查 Agent 引擎（主张提取、学术检索、时间锁与四维可比性、六维伦理护栏算法）
 ├── data_pipeline/            # ICLR 2025 OpenReview 公开论文、评审与 AC Meta-review 采集清洗管线
-├── data/cases/               # 精选公开实测案例与提示注入攻防测试样例
+├── data/cases/               # 精选公开实测案例（遗漏基线、引用争议、提示注入拦截）与 30 条评测子集
 ├── frontend/                 # Next.js + Tailwind 交互式双栏证据核验工作台与伦理可视化面板
 ├── evaluation/               # Vanilla LLM vs 完整 Agent 的 AC 参考判断一致率自动评测脚本与结果
-└── scripts/                  # 一键本地启动与联调辅助脚本
+└── scripts/                  # 一键本地启动脚本 (scripts/start_demo.sh)
 ```
 
 ---
 
-## 快速开始
+## 环境配置与快速运行
 
-1. 复制环境变量配置并填写兼容 OpenAI 接口格式的大模型密钥：
-   ```bash
-   cp .env.example .env
-   ```
-2. 校验跨层数据契约：
-   ```bash
-   make test-contracts
-   ```
-3. 各子系统详细安装、运行与测试说明请参见 `backend/README.md`、`engine/README.md`、`frontend/README.md` 与 `evaluation/README.md`（随各模块合入持续更新）。
+### 1. 环境依赖准备
+
+- **Python** `>= 3.11`（推荐 `3.12` / `3.13`）
+- **Node.js** `>= 20`（用于 `frontend/` Next.js 工作台）
+
+```bash
+# 1) 创建并激活 Python 虚拟环境，安装后端与引擎依赖
+python3 -m venv .venv
+.venv/bin/pip install -r backend/requirements.txt
+
+# 2) 复制环境变量模板并配置兼容 OpenAI 格式的大模型密钥
+cp .env.example .env
+```
+
+在 `.env` 中填入大模型 API 配置（以 DeepSeek 官方接口为例）：
+```dotenv
+LLM_API_KEY=your_api_key_here
+LLM_BASE_URL=https://api.deepseek.com
+LLM_MODEL=deepseek-chat
+```
+*（注：当未配置 `LLM_API_KEY` 或处于单元测试离线模式时，引擎会自动平滑回退至本地规则与缓存文献索引，确保所有基础功能与离线测试 100% 可复现运行。）*
+
+### 2. 一键启动演示系统
+
+```bash
+./scripts/start_demo.sh
+```
+
+也可分别启动后端与前端服务：
+
+```bash
+# 终端 1：启动 FastAPI 后端 (http://127.0.0.1:8000)
+PYTHONPATH=. .venv/bin/uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
+
+# 终端 2：启动 Next.js 前端工作台 (http://localhost:3000)
+cd frontend && npm install && npm run dev
+```
+
+### 3. 运行自动化测试与 AC 对照评测
+
+```bash
+# 校验跨层数据契约一致性
+.venv/bin/python -m contracts.export_schema --check
+
+# 运行引擎与六维伦理护栏单元测试
+PYTHONPATH=. .venv/bin/pytest engine/tests -q
+
+# 运行后端 API、SSE 流、PDF 隐私脱敏与 SQLite 审计测试
+PYTHONPATH=. .venv/bin/pytest backend/tests -q
+
+# 运行 ICLR 2025 AC 参考判断一致率对比评测（Vanilla LLM vs 完整有据可评 Agent）
+PYTHONPATH=. .venv/bin/python evaluation/run_ac_benchmark.py
+```
