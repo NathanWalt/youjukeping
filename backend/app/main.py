@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 
 from contracts.engine_protocol import EvidenceEngineProtocol
 from backend.app.api.audit import router as audit_router
+from backend.app.api.cases_and_eval import router as cases_and_eval_router
 from backend.app.api.reviews import router as reviews_router
 from backend.app.api.sessions import router as sessions_router
 from backend.app.config import BackendConfig
@@ -102,6 +103,7 @@ def create_app(
     app.include_router(sessions_router)
     app.include_router(audit_router)
     app.include_router(reviews_router)
+    app.include_router(cases_and_eval_router)
     return app
 
 
