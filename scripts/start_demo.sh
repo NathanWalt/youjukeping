@@ -4,6 +4,16 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+# Prefer standard Homebrew/system Node over hardened .app-bundled Node binaries on macOS
+if [[ "$(command -v node || true)" == *".app/Contents/"* ]]; then
+  for candidate_bin in "/opt/homebrew/bin" "/usr/local/bin"; do
+    if [[ -x "${candidate_bin}/node" ]]; then
+      export PATH="${candidate_bin}:$PATH"
+      break
+    fi
+  done
+fi
+
 if [[ ! -f ".env" && -f ".env.example" ]]; then
   cp .env.example .env
   echo "[YouJuKePing] Created .env from .env.example. Edit .env to add your LLM_API_KEY."
@@ -91,7 +101,7 @@ if [[ -f "frontend/package.json" ]]; then
     cd frontend
     NEXT_PUBLIC_API_BASE_URL="/api/v1" \
     NEXT_PUBLIC_USE_MOCK="${NEXT_PUBLIC_USE_MOCK:-false}" \
-    npm run dev -- --hostname 127.0.0.1 --port "$FRONTEND_INTERNAL_PORT"
+    npm run dev -- --webpack --hostname 127.0.0.1 --port "$FRONTEND_INTERNAL_PORT"
   ) &
   FRONTEND_PID=$!
 
