@@ -71,9 +71,9 @@ def ground_verdicts(verdicts: list[ClaimVerdict], anchors: list[EvidenceAnchor],
         if strict and not (item.supporting_anchor_ids or item.opposing_anchor_ids):
             if item.verdict != "abstained_insufficient_evidence":
                 downgraded += 1
+                item.reasoning = "尚无可定位的原文证据足以判定该主张。"
+                item.recommendation = "请提供被比较文献及相关实验段落，再核查该争议。"
             item.verdict = "abstained_insufficient_evidence"
             item.confidence = min(item.confidence, 0.35)
-            item.reasoning = "尚无可定位的原文证据足以判定该主张。"
-            item.recommendation = "请提供被比较文献及相关实验段落，再核查该争议。"
         results.append(item)
     return results, list(verified.values()), downgraded

@@ -1,15 +1,13 @@
 """Build per-claim evidence bundles and constrain model judgments to those bundles."""
 
-from dataclasses import dataclass, field
 import re
+from dataclasses import dataclass, field
 
-from pydantic import BaseModel, Field
+from contracts.schemas import CandidatePaperComparison, ClaimVerdict, EvidenceAnchor
 
-from contracts.schemas import CandidatePaperComparison, ClaimVerdict, EvidenceAnchor, VerdictLabel
-from .claim_extractor import DisputedClaim, StudyProfile, unique
+from .claim_extractor import DisputedClaim, StudyProfile
+from .deliberation import ABSTAIN, ClaimSources, reported_result, submission_evidence
 from .ethics.evidence_locator import SourceText, source_key
-from .ethics.neutrality_guard import neutralize
-from .llm_client import StructuredClient
 from .retriever import Literature, names_work, words
 
 
@@ -60,8 +58,14 @@ class EvidenceBook:
         return [target_id, candidate_id]
 
 
+WORK_DEMAND = re.compile(r"\b(?:omit\w*|missing|overlook\w*|lack\w*|neglect\w*|should|must|please|"
+                         r"need(?:ed)?|necessary|cite|citation|fail\w* to compare)\b|遗漏|缺少|应|补引|须|未比较", re.IGNORECASE)
+
+
 def stance_for(claim, comparison, included, known_baselines):
     dims = {d.dimension: d.status for d in comparison.dimensions}
+    if claim.source == "reviewer_claim" and not WORK_DEMAND.search(claim.quote):
+        return "neutral"
     if claim.dispute_type == "citation_dispute":
         if dims["publication_window"] == "incomparable" or dims["substantive_relevance"] == "incomparable":
             return "opposing"
@@ -73,8 +77,9 @@ def stance_for(claim, comparison, included, known_baselines):
         return "opposing" if demand else "neutral"
     if comparison.overall_comparability == "comparable" and known_baselines:
         return "supporting" if demand else "opposing"
-    if comparison.overall_comparability == "incomparable" or dims["publication_window"] == "partially_comparable":
-        return "opposing" if demand else "supporting"
+    if demand and claim.targets and (comparison.overall_comparability == "incomparable"
+                                    or dims["publication_window"] == "partially_comparable"):
+        return "opposing"
     return "neutral"
 
 
@@ -113,11 +118,14 @@ def dimension_anchors(dimension, available, profile, evidence):
 
 def assess_claim(index: int, claim: DisputedClaim, profile: StudyProfile, title: str,
                  papers: dict[str, Literature], ranked: list[CandidatePaperComparison], book: EvidenceBook,
-                 condition_anchor_ids: list[str], matches: dict) -> ClaimVerdict:
+                 condition_anchor_ids: list[str], matches: dict) -> tuple[ClaimVerdict, ClaimSources]:
     source = "target_paper" if claim.source == "paper_claim" else "review_comment"
     book.input_quote(source, title if source == "target_paper" else "审稿意见", claim.quote)
     demands = claim.targets if claim.source == "reviewer_claim" else []
-    missing = any(not any(names_work(t, papers[c.paper_id]) for c in ranked) for t in demands)
+    ctx = ClaimSources(targets=demands, primary=submission_evidence(claim, book.sources["target_paper", title].safe, title, book))
+    ctx.unresolved_targets = [t for t in demands if not any(
+        names_work(t, papers[c.paper_id]) and papers[c.paper_id].passages for c in ranked)]
+    missing = bool(ctx.unresolved_targets)
     if (claim.dispute_type == "citation_dispute" and not demands) or not (
         profile.tasks or profile.datasets or profile.methods or profile.protocols
     ):
@@ -132,6 +140,10 @@ def assess_claim(index: int, claim: DisputedClaim, profile: StudyProfile, title:
         included = any(names_work(b, paper) for b in profile.baselines)
         stance = stance_for(claim, candidate, included, bool(profile.baselines))
         ids = book.literature_quotes(paper, stance)
+        if stance != "neutral" or (candidate.is_prior_to_cutoff and (
+                demands or candidate.dimensions[1].status == "comparable")):
+            for anchor_id in ids:
+                ctx.literature[anchor_id] = candidate
         if stance == "supporting":
             supporting.extend(ids)
         elif stance == "opposing":
@@ -154,76 +166,29 @@ def assess_claim(index: int, claim: DisputedClaim, profile: StudyProfile, title:
                 match = paired.get(dim.dimension)
                 if match and match.status == dim.status:
                     dim.evidence_anchor_ids = book.paired_anchors(match, title, paper)
+                    if ids and ids[0] in ctx.literature:
+                        ctx.literature[dim.evidence_anchor_ids[1]] = candidate
         compared.append(candidate)
     if claim.source == "reviewer_claim" and not demands and not supporting:
         missing = True
     verdict, confidence, reasoning, recommendation = summarize(claim, supporting, opposing, missing)
-    if verdict != "abstained_insufficient_evidence":
+    direct = reported_result(claim, ctx, book.anchors) if verdict == ABSTAIN and not opposing else None
+    if direct:
+        supporting = [direct]
+        verdict, confidence = "supported", 0.88
+        reasoning = "论文原文逐字报告了这项测量结果，可核实审稿意见对该结果的转述。"
+        recommendation = "核对相应实验表中的评测设置和数值。"
+    if verdict != ABSTAIN:
         reasoning += " ".join(examples.values())
+    elif ctx.unresolved_targets:
+        reasoning = "缺少以下指定工作的可核验原文：" + "、".join(ctx.unresolved_targets) + "。"
+    elif not compared and not ctx.primary:
+        reasoning = "没有取得可核验的候选文献或与该意见对应的论文段落。"
+    elif not supporting and not opposing:
+        reasoning = "现有摘录未建立该意见所需的实验结果、比较条件或文献关系。"
     return ClaimVerdict(
         claim_id=f"C{index}", source=claim.source, original_statement=claim.quote,
         dispute_type=claim.dispute_type, verdict=verdict, confidence=confidence, reasoning=reasoning,
         recommendation=recommendation, supporting_anchor_ids=supporting, opposing_anchor_ids=opposing,
         compared_papers=compared,
-    )
-
-
-class ModelAssessment(BaseModel):
-    claim_id: str
-    verdict: VerdictLabel
-    evidence_ids: list[str] = Field(min_length=1)
-    reasoning: str = Field(min_length=2, max_length=850)
-    recommendation: str = Field(min_length=2, max_length=650)
-    confidence: float = Field(ge=0, le=1)
-
-
-class Assessments(BaseModel):
-    assessments: list[ModelAssessment]
-
-
-def refine_verdicts(client: StructuredClient, verdicts, anchors):
-    if not verdicts or not client.config.online:
-        return None
-    evidence = {a.anchor_id: a for a in anchors}
-    payload = []
-    for v in verdicts:
-        allowed = unique([*v.supporting_anchor_ids, *v.opposing_anchor_ids])
-        if not allowed:
-            continue
-        payload.append({
-            "claim_id": v.claim_id, "claim": v.original_statement, "claim_source": v.source, "type": v.dispute_type,
-            "maximum_conclusion": v.verdict, "evidence": [
-                evidence[i].model_dump(include={"anchor_id", "quote", "stance", "published_date"})
-                for i in allowed if i in evidence],
-            "conditions": [{"title": p.title, "dimensions": [d.model_dump() for d in p.dimensions]}
-                           for p in v.compared_papers],
-        })
-    if not payload:
-        return None
-    result = client.complete(
-        "Evaluate each dispute against its cited evidence and temporal/experimental conditions. "
-        "Use Chinese for reasoning and a constructive recommendation. Cite only supplied IDs. "
-        "Decide if the maximum conclusion is warranted or weaken it. Do not infer identities, invent "
-        'results, or treat citations as proof of merit. Example with insufficient evidence: {"assessments":[]}.',
-        {"claims": payload}, Assessments, lambda: Assessments(assessments=[]),
-    )
-    by_id = {v.claim_id: v for v in verdicts}
-    for opinion in result.value.assessments:
-        item = by_id.get(opinion.claim_id)
-        if item is None or not set(opinion.evidence_ids) <= set(item.supporting_anchor_ids + item.opposing_anchor_ids):
-            continue
-        allowed = {item.verdict, "abstained_insufficient_evidence"}
-        if item.verdict != "abstained_insufficient_evidence" and item.supporting_anchor_ids:
-            allowed.add("partially_supported")
-        if opinion.verdict not in allowed:
-            continue
-        cited_text = " ".join(evidence[i].quote for i in opinion.evidence_ids)
-        explanation = opinion.reasoning + opinion.recommendation
-        if any(q not in cited_text and q not in item.original_statement
-               for q in re.findall(r'["“]([^"”]{5,})["”]', explanation)):
-            continue
-        item.verdict = opinion.verdict
-        item.confidence = min(opinion.confidence, item.confidence)
-        item.reasoning = neutralize(opinion.reasoning)
-        item.recommendation = neutralize(opinion.recommendation)
-    return result
+    ), ctx
