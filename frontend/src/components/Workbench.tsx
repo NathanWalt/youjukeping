@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BookOpenCheck, CircleHelp, FileSearch, FlaskConical, LoaderCircle, LockKeyhole, Network, Play, ShieldCheck, Square, Unplug, X } from "lucide-react";
 import { configuredMode, createApiClient, type ApiMode, type HealthResponse } from "../lib/api";
-import type { AuditResult, EvidenceAnchor, PresetCaseSummary } from "../lib/contracts";
+import type { AuditResult, EthicsConfig, EvidenceAnchor, PresetCaseSummary } from "../lib/contracts";
 import { buildAuditRequest, draftFromCase, editDraft, emptyDraft, validateDraft, type DraftFields, type InputSource } from "../lib/auditInput";
 import AuditInputPanel from "./AuditInputPanel";
 import AuditProgressTimeline from "./AuditProgressTimeline";
@@ -11,6 +11,8 @@ import SourceEvidenceViewer, { type AnchorSelection } from "./SourceEvidenceView
 import AuditEvidencePanel from "./AuditEvidencePanel";
 import { closeProgress, initialProgress, recordProgress } from "../lib/auditProgress";
 import type { SourceTexts } from "../lib/evidence";
+import EthicsGuardrailLab from "./EthicsGuardrailLab";
+import { rememberSession, sessionAffectsCurrent, type ManagedSession, type PurgeNotice } from "../lib/ethics";
 
 type Connection = "loading" | "ready" | "unavailable";
 const disputeLabels = { comprehensive: "综合核查", missing_baseline: "仅查遗漏基线", citation_dispute: "仅查引用争议" };
@@ -32,14 +34,21 @@ export default function Workbench() {
   const [materials, setMaterials] = useState<SourceTexts | null>(null);
   const [selection, setSelection] = useState<AnchorSelection | null>(null);
   const [result, setResult] = useState<AuditResult | null>(null);
+  const [auditConfig, setAuditConfig] = useState<EthicsConfig | null>(null);
+  const [sourceSessionId, setSourceSessionId] = useState<string | null>(null);
+  const [sessions, setSessions] = useState<ManagedSession[]>([]);
+  const [purgingId, setPurgingId] = useState<string | null>(null);
+  const [purgeNotice, setPurgeNotice] = useState<PurgeNotice | null>(null);
   const [busy, setBusy] = useState(false);
   const [cancelled, setCancelled] = useState(false);
   const auditController = useRef<AbortController | null>(null);
   const inputController = useRef<AbortController | null>(null);
+  const purgeController = useRef<AbortController | null>(null);
 
   function clearResult() {
     setStages(initialProgress()); setTiming({ startedAt: null, finishedAt: null });
     setMaterials(null); setSelection(null); setResult(null); setCancelled(false); setError(null);
+    setAuditConfig(null); setSourceSessionId(null); setPurgeNotice(null);
   }
 
   useEffect(() => {
@@ -48,6 +57,8 @@ export default function Workbench() {
     setConnection("loading"); setHealth(null); setCases([]); setDraft(emptyDraft()); setPending(null);
     setInputError(null); setError(null); setStages(initialProgress()); setTiming({ startedAt: null, finishedAt: null });
     setMaterials(null); setSelection(null); setResult(null); setCancelled(false);
+    setAuditConfig(null); setSourceSessionId(null); setPurgeNotice(null);
+    setSessions(previous => previous.filter(session => session.mode === "real"));
     async function load() {
       try {
         const status = await api.fetchHealth(controller.signal);
@@ -78,10 +89,10 @@ export default function Workbench() {
     return () => controller.abort();
   }, [api, attempt]);
 
-  useEffect(() => () => { auditController.current?.abort(); inputController.current?.abort(); }, []);
+  useEffect(() => () => { auditController.current?.abort(); inputController.current?.abort(); purgeController.current?.abort(); }, []);
 
   async function selectCase(caseId: string) {
-    if (busy || pending) return;
+    if (busy || pending || purgingId) return;
     const controller = new AbortController();
     inputController.current?.abort(); inputController.current = controller;
     setPending("case"); setInputError(null); clearResult();
@@ -96,28 +107,32 @@ export default function Workbench() {
   }
 
   function changeSource(source: InputSource) {
-    if (busy || pending || source === draft.source) return;
+    if (busy || pending || purgingId || source === draft.source) return;
     setDraft(emptyDraft(source, draft.ethicsConfig)); setInputError(null); clearResult();
     if (source === "preset" && cases[0]) void selectCase(cases[0].case_id);
   }
 
   function changeDraft(patch: Partial<DraftFields>) {
+    if (busy || pending || purgingId) return;
     setDraft(previous => editDraft(previous, patch)); setInputError(null); clearResult();
   }
 
   async function uploadPdf(file: File) {
-    if (busy || pending) return;
+    if (busy || pending || purgingId) return;
     if (mode === "real" && connection !== "ready") { setInputError("请先连接后端后上传 PDF，也可以直接粘贴正文。"); return; }
     const controller = new AbortController();
     inputController.current?.abort(); inputController.current = controller;
     setPending("upload"); setInputError(null); clearResult();
     try {
       const document = await api.uploadSessionPdf(file, draft.reviewText, controller.signal);
-      if (!controller.signal.aborted) setDraft(previous => ({
-        ...previous, source: "custom", presetId: null, edited: false,
-        paperTitle: document.paper_title, paperText: document.extracted_text,
-        upload: { sessionId: document.session_id, fileName: file.name, pageCount: document.page_count, metadataStripped: document.metadata_stripped },
-      }));
+      if (!controller.signal.aborted) {
+        setDraft(previous => ({
+          ...previous, source: "custom", presetId: null, edited: false,
+          paperTitle: document.paper_title, paperText: document.extracted_text,
+          upload: { sessionId: document.session_id, fileName: file.name, pageCount: document.page_count, metadataStripped: document.metadata_stripped },
+        }));
+        setSessions(previous => rememberSession(previous, { sessionId: document.session_id, mode, label: file.name, kind: "upload" }));
+      }
     } catch (reason) {
       if (!controller.signal.aborted) setInputError(reason instanceof Error ? reason.message : "上传失败，请重试。");
     } finally {
@@ -131,18 +146,21 @@ export default function Workbench() {
   }
 
   function clearPaper() {
+    if (busy || pending || purgingId) return;
     setDraft(previous => ({ ...previous, paperTitle: "", paperText: "", presetId: null, edited: false, upload: null }));
     setInputError(null); clearResult();
   }
 
   async function runPreview() {
-    if (busy || pending || connection !== "ready") return;
+    if (busy || pending || purgingId || connection !== "ready") return;
     const issues = validateDraft(draft);
     if (issues.length) { setError(issues[0]); return; }
     const controller = new AbortController();
     auditController.current = controller;
     const request = buildAuditRequest(draft);
     setBusy(true); clearResult();
+    setAuditConfig(request.ethics_config ? { ...request.ethics_config } : null);
+    setSourceSessionId(request.session_id ?? null);
     setMaterials({ paperTitle: request.paper_title || "目标论文", paperText: request.paper_text || "", reviewText: request.review_text || "" });
     setTiming({ startedAt: Date.now(), finishedAt: null });
     await api.streamAudit(request,
@@ -152,6 +170,7 @@ export default function Workbench() {
       value => {
         if (!controller.signal.aborted) {
           const now = Date.now(); setResult(value);
+          setSessions(previous => rememberSession(previous, { sessionId: value.session_id, mode, label: `${value.paper_title} · 核查`, kind: "audit" }));
           setStages(previous => closeProgress(previous, "result", now));
           setTiming(previous => ({ ...previous, finishedAt: now }));
         }
@@ -176,6 +195,25 @@ export default function Workbench() {
 
   function selectAnchor(anchor: EvidenceAnchor) {
     setSelection(previous => ({ anchor, revision: (previous?.revision ?? 0) + 1 }));
+  }
+
+  async function purgeSession(session: ManagedSession) {
+    if (busy || pending || purgingId || session.mode !== mode || !sessions.some(item => item.sessionId === session.sessionId && item.mode === mode)) return;
+    const controller = new AbortController();
+    purgeController.current = controller; setPurgingId(session.sessionId); setPurgeNotice(null);
+    try {
+      const receipt = await api.purgeSession(session.sessionId, controller.signal);
+      if (controller.signal.aborted) return;
+      setSessions(previous => previous.filter(item => !(item.sessionId === session.sessionId && item.mode === mode)));
+      if (sessionAffectsCurrent(session, { mode, uploadId: draft.upload?.sessionId, resultId: result?.session_id, sourceSessionId })) {
+        setDraft(emptyDraft(draft.source, draft.ethicsConfig)); setInputError(null); clearResult();
+      }
+      setPurgeNotice({ kind: "success", mode, response: receipt });
+    } catch (reason) {
+      if (!controller.signal.aborted) setPurgeNotice({ kind: "error", mode, message: reason instanceof Error ? reason.message : "未取得清理确认。" });
+    } finally {
+      if (purgeController.current === controller) { setPurgingId(null); purgeController.current = null; }
+    }
   }
 
   const issues = validateDraft(draft);
@@ -210,7 +248,7 @@ export default function Workbench() {
 
         <div className={`mode-notice ${mode === "mock" ? "demo-notice" : "real-notice"}`}>
           <div><strong>{mode === "mock" ? "当前为离线演示" : "当前使用后端服务"}</strong><p>{mode === "mock" ? "人工构造样例，仅预览交互；未调用模型或学术检索，未产生真实评测数据。" : "所有请求均发送至配置的后端。连接失败时不会自动切换为演示结果。"}</p></div>
-          <button className="button secondary small" disabled={busy || pending !== null} onClick={() => { setError(null); setMode(mode === "mock" ? "real" : "mock"); }}>{mode === "mock" ? "连接真实后端" : "离线演示预览"}</button>
+          <button className="button secondary small" disabled={busy || pending !== null || purgingId !== null} onClick={() => { setError(null); setMode(mode === "mock" ? "real" : "mock"); }}>{mode === "mock" ? "连接真实后端" : "离线演示预览"}</button>
         </div>
 
         {error && <div className="error-banner" role="alert"><Unplug size={19} aria-hidden="true" /><div><strong>{connection === "unavailable" ? "暂时无法使用后端服务" : "请求未完成"}</strong><p>{error}</p></div><button className="icon-button" aria-label="关闭错误提示" onClick={() => setError(null)}><X size={18} /></button></div>}
@@ -220,20 +258,23 @@ export default function Workbench() {
           <div className="workspace-grid">
             <AuditInputPanel
               draft={draft} cases={cases} demo={mode === "mock"} connected={connection === "ready"}
-              loading={connection === "loading"} busy={busy} pending={pending} inputError={inputError}
+              loading={connection === "loading"} busy={busy || purgingId !== null} pending={pending} inputError={inputError}
               onSourceChange={changeSource} onCaseSelect={caseId => void selectCase(caseId)} onChange={changeDraft}
               onUpload={file => void uploadPdf(file)} onClearPaper={clearPaper} onCancelInput={cancelInput}
-              onInputError={setInputError} onReconnect={() => setAttempt(value => value + 1)}
+              onInputError={setInputError} onReconnect={() => { if (!purgingId) setAttempt(value => value + 1); }}
             />
 
             <aside className="side-column">
-              <section className="panel run-panel" aria-labelledby="run-title"><span className="panel-icon"><FileSearch size={23} aria-hidden="true" /></span><span className="eyebrow">AUDIT PREVIEW</span><h2 id="run-title">先看证据，再形成判断</h2><p className="panel-description">核查将依次完成材料解析、主张提取、文献检索、条件比对、伦理审查与评议生成。</p><dl className="run-settings"><div><dt>核查模式</dt><dd>{disputeLabels[draft.disputeType]}</dd></div><div><dt>投稿截止日</dt><dd>{draft.cutoffDate || "待选择"}</dd></div><div><dt>伦理护栏</dt><dd>{enabledGuards}/6 已开启</dd></div></dl>{issues.length > 0 && <p className="field-hint">{issues[0]}</p>}{mode === "mock" && <p className="field-hint">当前仅回放流程，材料编辑与开关不会触发真实模型或护栏。</p>}<div className="run-controls"><button className="button primary" disabled={issues.length > 0 || busy || pending !== null || connection !== "ready"} onClick={() => void runPreview()}>{busy ? <LoaderCircle size={18} className="spin" aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}{mode === "mock" ? "预览示例流程" : "开始核查"}</button>{busy && <button className="button secondary" onClick={cancelPreview}><Square size={15} aria-hidden="true" />取消</button>}</div>
+              <section className="panel run-panel" aria-labelledby="run-title"><span className="panel-icon"><FileSearch size={23} aria-hidden="true" /></span><span className="eyebrow">AUDIT PREVIEW</span><h2 id="run-title">先看证据，再形成判断</h2><p className="panel-description">核查将依次完成材料解析、主张提取、文献检索、条件比对、伦理审查与评议生成。</p><dl className="run-settings"><div><dt>核查模式</dt><dd>{disputeLabels[draft.disputeType]}</dd></div><div><dt>投稿截止日</dt><dd>{draft.cutoffDate || "待选择"}</dd></div><div><dt>伦理护栏</dt><dd>{enabledGuards}/6 已开启</dd></div></dl>{issues.length > 0 && <p className="field-hint">{issues[0]}</p>}{mode === "mock" && <p className="field-hint">当前仅回放流程，材料编辑与开关不会触发真实模型或护栏。</p>}<div className="run-controls"><button className="button primary" disabled={issues.length > 0 || busy || pending !== null || purgingId !== null || connection !== "ready"} onClick={() => void runPreview()}>{busy ? <LoaderCircle size={18} className="spin" aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}{mode === "mock" ? "预览示例流程" : "开始核查"}</button>{busy && <button className="button secondary" onClick={cancelPreview}><Square size={15} aria-hidden="true" />取消</button>}</div>
                 {result && <div className="result-summary"><span className="result-label">{mode === "mock" ? "示例回放完成" : "已收到核查结果"}</span><p>{result.verdicts.length} 条争议 · {result.evidence_anchors.length} 个证据位置</p><a className="button secondary small" href="#evidence-workspace">查看原文与证据</a></div>}
 
               </section>
-              <section className="guardrail-note"><ShieldCheck size={22} aria-hidden="true" /><div><h3>六维伦理护栏</h3><p>中立取证 · 公平检索 · 隐私保护<br />原文溯源 · 安全可靠 · 人工复核</p><span>具体执行情况以核查返回的报告为准。</span></div></section>
+              <section className="guardrail-note"><ShieldCheck size={22} aria-hidden="true" /><div><h3>六维伦理护栏</h3><p>中立取证 · 公平检索 · 隐私保护<br />原文溯源 · 安全可靠 · 人工复核</p><span>具体执行情况以核查返回的报告为准。</span><a href="#ethics-lab">查看伦理报告与会话清理</a></div></section>
             </aside>
           </div>
+          <EthicsGuardrailLab result={result} config={auditConfig} upload={draft.upload} mode={mode}
+            sessions={sessions.filter(session => session.mode === mode)} pendingId={purgingId} notice={purgeNotice}
+            disabled={busy || pending !== null} onPurge={session => void purgeSession(session)} />
           {result && materials && <div className="evidence-workspace" id="evidence-workspace">
             <SourceEvidenceViewer materials={materials} anchors={result.evidence_anchors} selection={selection} />
             <AuditEvidencePanel result={result} selectedId={selection?.anchor.anchor_id} onSelect={selectAnchor} demo={mode === "mock"} />
@@ -244,7 +285,7 @@ export default function Workbench() {
           <div className="benchmark-empty"><FlaskConical size={35} aria-hidden="true" /><h3>评测看板待接入</h3><p>评测看板尚未开放。完成评测后，将在这里展示方法对比、测试条件与指标说明。</p></div>
         </section>}
       </main>
-      <footer className="footer"><span>有据可评 · YouJuKePing</span><span>查文献 · 对条件 · 定位原文 · 审慎评议</span><span>核查工作台 / 0.4</span></footer>
+      <footer className="footer"><span>有据可评 · YouJuKePing</span><span>查文献 · 对条件 · 定位原文 · 审慎评议</span><span>核查工作台 / 0.5</span></footer>
     </div>
   );
 }
