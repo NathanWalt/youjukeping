@@ -31,7 +31,7 @@ for claim in result.verdicts:
 ```dotenv
 LLM_API_KEY=<本机密钥>
 LLM_BASE_URL=https://api.deepseek.com
-LLM_MODEL=deepseek-flash
+LLM_MODEL=deepseek-v4-pro
 ```
 
 也可以单独配置 `DEEPSEEK_API_KEY`，此时使用 DeepSeek 官方地址，`DEEPSEEK_MODEL` 可覆盖默认模型。通用密钥和专用密钥同时存在时，通用配置优先。客户端通过 Chat Completions JSON 模式提取主张、比对陌生文献并生成评议，对超时、限流及无效 JSON 做有限重试。[DeepSeek JSON 输出文档](https://api-docs.deepseek.com/guides/json_mode/)
@@ -39,12 +39,12 @@ LLM_MODEL=deepseek-flash
 | 设置 | 用途 |
 | --- | --- |
 | `ENGINE_OFFLINE=1` | 仅运行本地规则、文献种子和已有查询缓存。缺少密钥和常规 pytest 运行自动使用此模式。 |
-| `ENGINE_TIMEOUT_SECONDS` / `ENGINE_RETRIES` | 学术检索网络超时与模型重试次数，默认 12 秒和 1 次。 |
-| `LLM_THINKING_MODE` | 显式选择 `enabled` / `disabled`；省略时沿用服务端默认。基线与 Agent 读取相同设置，本轮全量设置为 `disabled`。 |
-| `LLM_MAX_TOKENS` | 单次模型输出预算，包含思考过程与最终 JSON，默认 16384；与直接分析基线使用同一变量。 |
-| `LLM_TIMEOUT_SECONDS` | 单次模型请求超时，默认 180 秒；独立于学术检索超时。 |
+| `ENGINE_TIMEOUT_SECONDS` / `ENGINE_RETRIES` | 学术检索网络超时与模型重试次数，默认 15 秒和 1 次。 |
+| `LLM_THINKING_MODE` | 显式选择 `enabled` / `disabled`；未显式覆盖时，各阶段按任务特性默认采用结构化直出以保障交互级响应延迟。 |
+| `LLM_MAX_TOKENS` | 单次模型输出预算，包含思考过程与最终 JSON，默认 24576。 |
+| `LLM_TIMEOUT_SECONDS` | 单次模型请求超时，默认 240 秒；独立于学术检索超时。 |
 | `ENGINE_CACHE_DIR` | 公开文献的查询缓存，默认 `~/.cache/youjukeping`。每条查询使用摘要作为文件名，并原子写入公开元数据。 |
-| `S2_API_KEY` | Semantic Scholar 可选检索密钥。arXiv 使用公开 Atom API。 |
+| `S2_API_KEY` | Semantic Scholar 可选检索密钥。arXiv Atom API 与 OpenAlex Works API（限定计算机科学概念并重建倒排摘要）无需密钥即可并行联检。 |
 
 `cache/literature_cache.json` 收录四篇公开文献。实验摘录链接到 arXiv 首版的对应章节或表格。预置引用量取自 2026-12-08 的 OpenAlex 记录，每篇保留来源链接。引用量用来演示默认排序的流行度偏差。截稿前可得性的依据是最早可核实的公开日期。在线检索遇到某个来源限流时，同一次核查会继续使用其他来源和缓存。
 
@@ -53,11 +53,11 @@ LLM_MODEL=deepseek-flash
 | 阶段 | 实现与行为 |
 | --- | --- |
 | 解析材料 | `audit_engine.py` 只选取推理所需的正文、审稿文字、标题和截稿日。`privacy_sanitizer.py` 遮盖隐私标识。`prompt_injection_shield.py` 在任何模型或检索调用前隔离文档指令。等长遮盖保留原始偏移。 |
-| 提取主张 | `claim_extractor.py` 分别抽取论文主张、审稿质疑、指定文献和实验条件。指定争议类型时，同一意见中的前提、限定条件与参考文献一并保留。 |
-| 检索公开文献 | `neutrality_guard.py` 分别搜索可能遗漏的工作与已用基线、协议差异。`retriever.py` 解析 arXiv 和 Semantic Scholar 并合并重复文献。 |
-| 核对实验条件 | `comparability.py` 分项记录公开日期、任务、数据与指标、算力与协议。引用争议另查问题、方法、理论或数据的实质交集。模型提出的跨语言语义对应需要双方原文摘录。`fairness_reranker.py` 按内容计算公平名次。 |
-| 伦理核验 | `ethics/evidence_locator.py` 在指定来源内核验原文，计算左闭右开的字符区间。有页标时保留页码，有章节标题时补全章节。严格模式检查证据方向；所需原文无法定位时，判断降为低置信度的“缺少依据”。 |
-| 汇总评议 | `synthesis.py` 核对候选文献与适用范围。`deliberation.py` 对每条已提取主张生成一个三选一判断。缺项、重复项或未通过证据校验的建议可进入一次补判，复核时逐字核对引文。模型不可用时由同一条主张的规则和证据生成判断。 |
+| 提取主张 | `claim_extractor.py` 对长篇 PDF 执行页眉/行号清洗、全文主体与实验章节结构化浓缩及实验表格块（`Table 1..N`）切分，分别抽取高争议论文主张、规范审稿质疑、指定文献和实验条件，并规划带领域约束的学术检索式。 |
+| 检索公开文献 | `neutrality_guard.py` 分别搜索可能遗漏的竞争工作与已用基线、协议差异。`retriever.py` 并行联检 arXiv、Semantic Scholar 与 OpenAlex（计算机学科过滤），合并重复文献并防止年份占位符回溯篡改精确公开日。 |
+| 核对实验条件 | `comparability.py` 分项记录公开日期、任务、数据与指标、算力与协议，结合 Fail-Closed 领域门控剔除跨学科噪声。模型提出的跨语言语义对应需要双方原文摘录。`fairness_reranker.py` 按内容计算公平名次。 |
+| 伦理核验 | `ethics/evidence_locator.py` 支持跨 PDF 软换行、连字符断词与边栏行号的无损原文偏移解析（严格保护正负号、小数点与词边界），采用会话级索引避免全局内存残留。所需原文无法定位时，判断降为低置信度的“缺少依据”。 |
+| 汇总评议 | `synthesis.py` 核对候选文献（支持文内引用缩写别名自动绑定）与适用范围。`deliberation.py` 注入独立实验表格块与外部文献证据，对论文自查主张与审稿争议分别执行防自证循环的三选一核验。 |
 
 默认截稿日是 2024-10-01。按本项目的筛选口径，截稿前四个自然月到截稿日当天属于同期窗口，之后公开的工作排除出强制对比。仅知年份时保留未知。arXiv 已知在截稿后更新的摘要不能作为截稿前版本的实验依据。
 

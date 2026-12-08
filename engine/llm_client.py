@@ -19,12 +19,18 @@ M = TypeVar("M", bound=BaseModel)
 def parse_object(content: str) -> dict:
     text = content.strip()
     fences = re.findall(r"```(?:json)?\s*(.*?)\s*```", text, re.I | re.S)
-    if len(fences) == 1:
-        text = fences[0]
-    value = json.loads(text)
-    if not isinstance(value, dict):
-        raise ValueError("The completion must contain one JSON object")
-    return value
+    candidates = [*fences, text] if fences else [text]
+    start, end = text.find("{"), text.rfind("}")
+    if 0 <= start < end:
+        candidates.append(text[start:end + 1])
+    for candidate in candidates:
+        try:
+            value = json.loads(candidate)
+        except ValueError:
+            continue
+        if isinstance(value, dict):
+            return value
+    raise ValueError("The completion must contain one JSON object")
 
 
 @dataclass(frozen=True)
@@ -41,7 +47,13 @@ class StructuredClient:
         self.transport = transport
 
     def complete(
-        self, instruction: str, data: dict, schema: type[M], fallback: Callable[[], M]
+        self,
+        instruction: str,
+        data: dict,
+        schema: type[M],
+        fallback: Callable[[], M],
+        *,
+        thinking: str | None = None,
     ) -> Completion[M]:
         start = time.monotonic()
 
@@ -65,8 +77,9 @@ class StructuredClient:
             "max_tokens": self.config.max_tokens,
             "stream": False,
         }
-        if self.config.thinking_mode is not None:
-            body["thinking"] = {"type": self.config.thinking_mode}
+        effective_thinking = self.config.thinking_mode if self.config.thinking_mode is not None else thinking
+        if effective_thinking is not None:
+            body["thinking"] = {"type": effective_thinking}
         headers = {"Authorization": f"Bearer {self.config.api_key}"}
         url = self.config.base_url.rstrip("/") + "/chat/completions"
         with httpx.Client(timeout=self.config.llm_timeout, transport=self.transport) as client:

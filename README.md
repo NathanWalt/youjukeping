@@ -63,11 +63,11 @@ python3 -m venv .venv
 cp .env.example .env
 ```
 
-在 `.env` 中填入大模型 API 配置（以 DeepSeek 官方接口为例）：
+在 `.env` 中填入大模型 API 配置（以 DeepSeek 官方接口为例，推荐使用旗舰模型 `deepseek-v4-pro`）：
 ```dotenv
 LLM_API_KEY=your_api_key_here
 LLM_BASE_URL=https://api.deepseek.com
-LLM_MODEL=deepseek-chat
+LLM_MODEL=deepseek-v4-pro
 ```
 *（注：当未配置 `LLM_API_KEY` 或处于单元测试离线模式时，引擎会自动平滑回退至本地规则与缓存文献索引，确保所有基础功能与离线测试 100% 可复现运行。）*
 

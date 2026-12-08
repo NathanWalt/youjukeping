@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import re
 from time import monotonic
-from typing import Optional
+from typing import Literal, Optional
 from uuid import uuid4
 
 import httpx
@@ -14,18 +14,28 @@ from pydantic import BaseModel, Field
 
 from contracts.engine_protocol import EvidenceEngineProtocol, ProgressCallback
 from contracts.schemas import AuditRequest, AuditResult, FairnessRerankReport, SSEProgressEvent
-from .claim_extractor import Extraction, StudyProfile, extract_claims, passages, profile_from_text, unique
+from .claim_extractor import (
+    Extraction,
+    StudyProfile,
+    bibliography_aliases,
+    condense_paper_for_llm,
+    extract_claims,
+    normalize_surname,
+    passages,
+    profile_from_text,
+    unique,
+)
 from .comparability import SemanticMatch, compare_paper
 from .config import EngineConfig, ROOT
 from .deliberation import refine_verdicts
 from .ethics.accountability import accountability
-from .ethics.evidence_locator import SourceText, ground_verdicts
+from .ethics.evidence_locator import SourceText, ground_verdicts, resolve_verbatim_span
 from .ethics.fairness_reranker import rerank
 from .ethics.neutrality_guard import balance, search_directions
 from .ethics.privacy_sanitizer import sanitize_privacy
 from .ethics.prompt_injection_shield import shield_documents
 from .llm_client import StructuredClient
-from .retriever import AcademicRetriever, deduplicate, names_work, relevance
+from .retriever import AcademicRetriever, deduplicate, names_work, relevance, words
 from .synthesis import EvidenceBook, assess_claim
 
 
@@ -81,6 +91,7 @@ def materials(request: AuditRequest, cases_dir: Path):
 
 class CandidateProfile(BaseModel):
     paper_id: str
+    task_status: Literal["comparable", "partially_comparable", "incomparable"] | None = None
     profile: StudyProfile = Field(default_factory=StudyProfile)
     comparisons: list[SemanticMatch] = Field(default_factory=list)
 
@@ -89,36 +100,99 @@ class Profiles(BaseModel):
     papers: list[CandidateProfile]
 
 
-def enrich_public_profiles(client, paper_text, papers, named_works=()):
-    """Compare unfamiliar papers by meaning. Each matched condition needs a quote from both sides."""
-    unfamiliar = [p for p in papers if p.source != "arXiv v1" and p.passages]
-    # Keep requested works first and bound the paired-quote response to a single model call.
+def _attach_manuscript_aliases(paper_text: str, papers: list) -> None:
+    alias_map = bibliography_aliases(paper_text)
+    if not alias_map:
+        return
+    for p in papers:
+        if not p.published_date or not p.authors:
+            continue
+        year = p.published_date[:4]
+        for author in p.authors[:2]:
+            parts = author.split()
+            if not parts:
+                continue
+            surname = normalize_surname(parts[-1])
+            found = alias_map.get((surname, year))
+            if found:
+                p.aliases = unique([*p.aliases, *found])
+
+
+def _enrich_with_exclusions(client, paper_text, papers, named_works=(), profile: StudyProfile | None = None):
+    """Compare unfamiliar papers by meaning. Positive matches require verified quotes on both sides;
+    explicit off-domain task exclusions fail closed even without paired quotes."""
+    unfamiliar = [
+        p for p in papers
+        if p.source != "arXiv v1"
+        and p.passages
+        and (
+            any(names_work(term, p) for term in named_works)
+            or profile is None
+            or _passes_domain_lexical_gate(profile, p)
+        )
+    ]
     unfamiliar.sort(key=lambda p: not any(names_work(term, p) for term in named_works))
-    unknown = {p.paper_id: p for p in unfamiliar[:8]}
+    unknown = {p.paper_id: p for p in unfamiliar[:10]}
     if not unknown or not client.config.online:
-        return None, {}
-    sources = {k: p.title + "\n" + "\n".join(x.text for x in p.passages)[:1800] for k, p in unknown.items()}
+        return None, {}, set()
+    sources = {k: p.title + "\n" + "\n".join(x.text for x in p.passages)[:2000] for k, p in unknown.items()}
     result = client.complete(
-        'Extract task, datasets, metrics, method and experimental protocol as exact text fragments of '
-        'each public paper. Compare it to the submission by meaning, including paraphrases across languages. '
-        'For each comparison give one exact, informative quote on each side. A dataset-and-metric match '
-        'requires both. Compute/protocol requires compatible budgets and procedures. Substantive relevance '
-        'requires a concrete overlap in problem, data, method or theory. Omit unsupported dimensions. '
-        'Example without evidence: {"papers":[]}.',
-        {"submission": paper_text[:18000], "public_sources": sources}, Profiles, lambda: Profiles(papers=[]),
+        'For EVERY candidate in public_sources, set task_status ("comparable", "partially_comparable", or '
+        '"incomparable") comparing its actual research problem and domain to the submission. Mark task_status '
+        'and task_alignment as "incomparable" whenever a candidate belongs to a different research task, '
+        'modality, or scientific domain (e.g. chemistry, general classical planning, image captioning, or '
+        'centralized training when the submission studies federated learning or autonomous driving). '
+        'Extract task, datasets, metrics, method and experimental protocol as exact text fragments of each '
+        'public paper. For each supported comparison dimension give one exact, informative quote on each side. '
+        'A dataset-and-metric match requires both. Compute/protocol requires compatible budgets and procedures. '
+        'Substantive relevance requires a concrete overlap in problem, data, method or theory. '
+        'Omit unsupported dimensions. Example without evidence: {"papers":[]}.',
+        {"submission": condense_paper_for_llm(paper_text, budget=26000), "public_sources": sources},
+        Profiles,
+        lambda: Profiles(papers=[]),
+        thinking="disabled",
     )
     matches = {}
+    excluded_ids: set[str] = set()
     for item in result.value.papers:
         if item.paper_id not in unknown:
             continue
+        if item.task_status == "incomparable" or any(
+            m.dimension == "task_alignment" and m.status == "incomparable" for m in item.comparisons
+        ):
+            excluded_ids.add(item.paper_id)
+        cand_source = sources[item.paper_id]
         profile = unknown[item.paper_id].profile
         for field in StudyProfile.model_fields:
-            grounded = [v for v in getattr(item.profile, field) if 1 < len(v) <= 100
-                        and v.casefold() in sources[item.paper_id].casefold()]
+            grounded = [
+                v for v in getattr(item.profile, field)
+                if 1 < len(v) <= 100
+                and (v.casefold() in cand_source.casefold() or resolve_verbatim_span(v, cand_source) is not None)
+            ]
             setattr(profile, field, unique([*getattr(profile, field), *grounded]))
-        verified = {m.dimension: m for m in item.comparisons if m.target_quote in paper_text
-                    and any(m.candidate_quote in p.text for p in unknown[item.paper_id].passages[:4])}
+        verified = {}
+        for m in item.comparisons:
+            t_span = resolve_verbatim_span(m.target_quote, paper_text)
+            if t_span is None:
+                continue
+            c_quote = None
+            for passage in unknown[item.paper_id].passages[:4]:
+                c_span = resolve_verbatim_span(m.candidate_quote, passage.text)
+                if c_span is not None:
+                    c_quote = passage.text[c_span[0]:c_span[1]]
+                    break
+            if c_quote is not None:
+                t_quote = paper_text[t_span[0]:t_span[1]]
+                if 6 <= len(t_quote) <= 450 and 6 <= len(c_quote) <= 450:
+                    verified[m.dimension] = m.model_copy(
+                        update={"target_quote": t_quote, "candidate_quote": c_quote}
+                    )
         matches[item.paper_id] = tuple(verified.values())
+    return result, matches, excluded_ids
+
+
+def enrich_public_profiles(client, paper_text, papers, named_works=()):
+    result, matches, _ = _enrich_with_exclusions(client, paper_text, papers, named_works)
     return result, matches
 
 
@@ -152,21 +226,64 @@ def safe_literature(papers, ethics, privacy, alert, cutoff):
     return clean
 
 
-def comparison_lists(extraction, papers, cutoff, fairness_enabled, matches):
+_GENERIC_TASK_WORDS = {"learning", "model", "models", "method", "methods", "neural", "deep", "network", "networks", "data", "system", "systems", "training", "generation", "planning"}
+
+
+def _passes_domain_lexical_gate(profile: StudyProfile, paper) -> bool:
+    task_words = words(" ".join(profile.tasks))
+    domain_words = task_words | words(" ".join(profile.methods)) | words(" ".join(profile.datasets))
+    if not task_words:
+        return True
+    cand_words = words(paper.title + " " + " ".join(x.text for x in paper.passages))
+    specific_task_words = task_words - _GENERIC_TASK_WORDS
+    if specific_task_words and not (specific_task_words & cand_words):
+        return False
+    return bool(task_words & cand_words) and len(domain_words & cand_words) >= min(2, len(domain_words))
+
+
+def comparison_lists(extraction, papers, cutoff, fairness_enabled, matches, excluded_ids=frozenset()):
     ranked, reports = {}, []
     for kind in dict.fromkeys(c.dispute_type for c in extraction.claims):
         targets = [t for c in extraction.claims if c.dispute_type == kind for t in c.targets]
         citation = kind == "citation_dispute"
-        topics = [*extraction.profile.tasks, *extraction.profile.datasets, *extraction.profile.baselines]
+        topics = unique([
+            *extraction.profile.tasks,
+            *extraction.profile.methods,
+            *extraction.profile.datasets,
+            *extraction.profile.baselines,
+            *extraction.search_queries[:4],
+        ])
         candidates = []
+        named_ids = set()
         for p in papers:
             named = any(names_work(t, p) for t in targets)
-            if citation and not named:
+            if named:
+                named_ids.add(p.paper_id)
+            if citation and not named and any(c.source == "reviewer_claim" for c in extraction.claims if c.dispute_type == kind):
+                continue
+            if not named and p.paper_id in excluded_ids:
                 continue
             paired = matches.get(p.paper_id, ())
-            if not citation and not named and not paired and topics and not any(relevance(t, p) >= 0.4 for t in topics):
+            if (
+                not citation
+                and not named
+                and not paired
+                and topics
+                and not any(relevance(t, p) >= 0.35 for t in topics)
+                and not _passes_domain_lexical_gate(extraction.profile, p)
+            ):
                 continue
-            candidates.append(compare_paper(extraction.profile, p, cutoff, citation, paired))
+            comp = compare_paper(extraction.profile, p, cutoff, citation, paired)
+            task_dim = next((d for d in comp.dimensions if d.dimension == "task_alignment"), None)
+            if not named and task_dim is not None:
+                if task_dim.status == "incomparable":
+                    continue
+                if task_dim.status == "insufficient_info" and not _passes_domain_lexical_gate(extraction.profile, p):
+                    continue
+            candidates.append(comp)
+        viable = [c for c in candidates if c.overall_comparability != "incomparable" or c.paper_id in named_ids]
+        if len(viable) >= 3:
+            candidates = viable
         ranked[kind], report = rerank(candidates, fairness_enabled, cutoff)
         reports.append(report)
     if len(reports) == 1:
@@ -209,13 +326,18 @@ class EvidenceAuditEngine(EvidenceEngineProtocol):
                 found = (self.retriever.search(primary, unavailable=unavailable, cutoff=cutoff, named_works=named)
                          + self.retriever.search(secondary, unavailable=unavailable, cutoff=cutoff, named_works=named))
                 papers = [p for p in deduplicate(found) if not names_work(title, p)]
+                _attach_manuscript_aliases(paper, papers)
                 papers = safe_literature(papers, ethics, privacy, alert, cutoff)
             by_id = {p.paper_id: p for p in papers}
         with stage(4, on_progress, blocked):
-            enriched, matches = enrich_public_profiles(self.client, paper, papers, named)
+            enriched, matches, excluded_ids = _enrich_with_exclusions(
+                self.client, paper, papers, named, extracted.profile
+            )
             if enriched:
                 modes.append(enriched.mode)
-            ranked, fairness = comparison_lists(extracted, papers, cutoff, ethics.enable_fairness_rerank, matches)
+            ranked, fairness = comparison_lists(
+                extracted, papers, cutoff, ethics.enable_fairness_rerank, matches, excluded_ids
+            )
         with stage(5, on_progress):
             book = EvidenceBook(sources={("target_paper", title): SourceText(original, paper),
                                          ("review_comment", "审稿意见"): SourceText(review_original, review)})

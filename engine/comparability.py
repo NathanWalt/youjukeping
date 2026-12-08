@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from contracts.schemas import CandidatePaperComparison, ComparabilityDimension
 from .claim_extractor import StudyProfile
-from .retriever import Literature, normalize_date
+from .retriever import Literature, normalize_date, words
 
 
 class SemanticMatch(BaseModel):
@@ -46,13 +46,29 @@ def compare_field(label, left, right):
     common = sorted(a & b)
     if common:
         return "comparable", f"{label}均涉及 {'、'.join(common)}。"
+    if label == "任务":
+        sub_matches = [
+            x if len(x) <= len(y) else y
+            for x in a for y in b
+            if words(x) and words(y) and (words(x) <= words(y) or words(y) <= words(x))
+        ]
+        if sub_matches:
+            shared_str = "、".join(sorted(set(sub_matches)))
+            return "comparable", f"{label}核心范畴一致，均聚焦 {shared_str}。"
+        shared_words = words(" ".join(a)) & words(" ".join(b))
+        if len(shared_words) >= 2:
+            return "partially_comparable", f"{label}存在实质子方向交集（{'、'.join(sorted(shared_words))}）。"
     return "incomparable", f"{label}分别为 {'、'.join(sorted(a))} 和 {'、'.join(sorted(b))}。"
 
 
 def dataset_metric(target, candidate):
     dataset, ds_text = compare_field("数据集", target.datasets, candidate.datasets)
     metric, metric_text = compare_field("评价指标", target.metrics, candidate.metrics)
-    if "incomparable" in (dataset, metric):
+    if dataset == "comparable" and metric == "comparable":
+        status = "comparable"
+    elif "comparable" in (dataset, metric):
+        status = "partially_comparable"
+    elif "incomparable" in (dataset, metric):
         status = "incomparable"
     elif dataset == metric:
         status = dataset
@@ -111,7 +127,14 @@ def compare_paper(target: StudyProfile, paper: Literature, cutoff: str, citation
     dims = [ComparabilityDimension(dimension=key, label=label, status=status, summary=summary)
             for key, label, (status, summary) in pairs]
     a, b = terms(target.tasks), terms(other.tasks)
-    score = len(a & b) / max(1, len(a | b))
+    if a & b:
+        score = len(a & b) / max(1, len(a | b))
+    elif task[0] == "comparable":
+        score = 0.85
+    elif task[0] == "partially_comparable":
+        score = 0.5
+    else:
+        score = 0.0
     for match in matches:
         dimension = next((d for d in dims if d.dimension == match.dimension), None)
         if dimension is None:

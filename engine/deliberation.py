@@ -9,7 +9,8 @@ from pydantic import BaseModel, Field
 
 from contracts.schemas import CandidatePaperComparison
 
-from .claim_extractor import passages, unique
+from .claim_extractor import passages, table_blocks, unique
+from .ethics.evidence_locator import resolve_verbatim_span
 from .ethics.neutrality_guard import neutralize
 from .retriever import words
 
@@ -32,6 +33,20 @@ EXTERNAL = re.compile(
 COMPARISON = re.compile(r"\b(?:compar(?:e[ds]?|ison)|against|baseline[s]?|outperform\w*)\b|对比|比较|优于", re.IGNORECASE)
 MEASURED = re.compile(r"\b(?:measur(?:e[ds]?|ement)|tested|evaluated|achieved|scored|"
                       r"observed|accuracy|latency|experiments? (?:show|found))\b|实验表明|测得|准确率|延迟", re.IGNORECASE)
+PRIORITY_CLAIM = re.compile(r"\b(?:the first|first to|prior art|priority)\b|首创|首次", re.IGNORECASE)
+STRICT_EXTERNAL_CLAIM = re.compile(
+    r"\b(?:cit(?:e|ed|ation[s]?)|prior art|priority|the first|previously (?:proposed|explored))\b|首创|首次|引用|补引",
+    re.IGNORECASE,
+)
+UNIVERSAL_PAPER_CLAIM = re.compile(
+    r"\b(?:all (?:existing|prior|previous)|state[- ]of[- ]the[- ]art|the first)\b|全面领先|所有现有|最先进|首创|首次",
+    re.IGNORECASE,
+)
+EMPIRICAL_CUE = re.compile(
+    r"\b(?:table\s+\d+|fig(?:ure)?\.?\s+\d+|\d+\.\d+%?|ablation|baseline[s]?|protocol|however|"
+    r"limitation[s]?|without|reproduc\w*|omit\w*|exclude[ds]?|split[s]?)\b|实验|表\s*\d+|消融|局限|基线",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -51,20 +66,65 @@ def passage_terms(text):
     return words(text) | set(re.findall(r"(?=([\u4e00-\u9fff]{2}))", text))
 
 
+def _is_self_quote(claim_quote: str, candidate_text: str) -> bool:
+    if claim_quote in candidate_text or candidate_text in claim_quote:
+        return True
+    return (
+        resolve_verbatim_span(claim_quote, candidate_text) is not None
+        or resolve_verbatim_span(candidate_text, claim_quote) is not None
+    )
+
+
 def submission_evidence(claim, paper, title, book):
-    if claim.source != "reviewer_claim":
-        return []
-    texts = unique(text for text, _ in passages(paper) if len(text) >= 8 and
-                   not re.match(r"^(?:https?://|(?:project page|code is available)\s*:)", text, re.IGNORECASE))
-    if len(texts) > 12:
-        query = passage_terms(claim.quote)
-        # Rare shared terms identify the relevant part of a long submission. Keep its original order.
-        common = [passage_terms(text) & query for text in texts]
+    is_paper = claim.source == "paper_claim"
+    query = passage_terms(claim.quote)
+
+    # First select up to 4 verbatim table blocks (caption + headers + numeric rows) relevant to the claim.
+    selected_tables: list[str] = []
+    tables = [tb for tb in table_blocks(paper) if not (is_paper and _is_self_quote(claim.quote, tb))]
+    if tables:
+        table_scores = []
+        for idx, tb in enumerate(tables):
+            overlap = len(passage_terms(tb) & query)
+            bonus = 2.0 if re.search(r"\b(?:table|表)\s*[12]\b", tb, re.I) else 0.5
+            table_scores.append((-(overlap + bonus), idx, tb))
+        selected_tables = [
+            tb for neg_score, _, tb in sorted(table_scores)[:4]
+            if -neg_score >= 1.5
+        ]
+
+    raw_items = []
+    seen_texts = set(selected_tables)
+    for text, section in passages(paper):
+        if len(text) < (16 if is_paper else 8) or text in seen_texts:
+            continue
+        if re.match(r"^(?:https?://|(?:project page|code is available)\s*:)", text, re.IGNORECASE):
+            continue
+        if is_paper and _is_self_quote(claim.quote, text):
+            continue
+        if any(text in tb for tb in selected_tables):
+            continue
+        seen_texts.add(text)
+        raw_items.append((text, section or ""))
+    prose_cap = (12 - len(selected_tables)) if is_paper else max(8, 12 - len(selected_tables))
+    if len(raw_items) > prose_cap:
+        common = [passage_terms(text) & query for text, _ in raw_items]
         frequency = {term: sum(term in terms for terms in common) for term in query}
-        scores = [sum(1 / frequency[t] for t in terms) for terms in common]
-        best = sorted(range(len(texts)), key=lambda i: -scores[i])[:12]
-        texts = [texts[i] for i in sorted(best) if scores[i] > 0]
-    return [book.input_quote("target_paper", title, text[:1100].rstrip()) for text in texts]
+        scores = []
+        for (text, sec), terms in zip(raw_items, common):
+            idf_score = sum(1 / frequency[t] for t in terms if frequency.get(t))
+            if idf_score > 0:
+                if EMPIRICAL_CUE.search(text):
+                    idf_score += 1.2 if is_paper else 0.6
+                if re.search(r"experiment|result|ablation|related|limitation|discussion|实验|结果|消融|局限", sec, re.I):
+                    idf_score += 0.8 if is_paper else 0.4
+            scores.append(idf_score)
+        best = sorted(range(len(raw_items)), key=lambda i: -scores[i])[:prose_cap]
+        prose_texts = [raw_items[i][0] for i in sorted(best) if scores[i] > 0]
+    else:
+        prose_texts = [text for text, _ in raw_items]
+    combined = [*selected_tables, *prose_texts]
+    return [book.input_quote("target_paper", title, text[:1100].rstrip()) for text in combined]
 
 
 def reported_result(claim, ctx, anchors):
@@ -115,11 +175,30 @@ method or experiment design implies about a reviewer's concern/request, and (c) 
 priority, or comparability concerning other works. The supplied dispute type is a topic, not a
 presumption that the speaker is demanding another citation. The reviewer is never evidence for itself.
 Read the submission's reported findings as evidence about what the authors measured, not independent
-proof of universal superiority. A request for a diagnostic experiment can be justified by a concrete
-limitation or design choice already in the paper. A topic match, paper title, bibliographic mention,
-or silence in a partial excerpt cannot establish a missing comparison or prove an opposing verdict.
+proof of universal superiority.
+When speaker is paper_claim, audit the authors' claim critically as an area chair against BOTH
+independent target_paper experimental/method/limitation passages (basis: paper_report or experimental_scope,
+never self-citing the claim itself) AND retrieved external_literature (basis: external_work):
+- Check concrete experimental tables, split-level rankings (e.g. whether baselines beat the method on
+  certain splits/metrics), baseline reproduction caveats (e.g. missing weights, uncompared Related Work
+  methods, restricted protocols), and pre-cutoff external comparable works.
+- Broad state-of-the-art, all-baselines, or priority paper_claim assertions cannot be marked supported
+  from target_paper alone; mark partially_supported when internal experiments verify gains on tested
+  baselines/splits while internal caveats, split exceptions, or omitted comparable external works bound
+  the scope, or unsubstantiated when internal counter-results or omitted comparable baselines undercut it.
+- Bounded methodological, transfer, or ablation paper_claim statements directly corroborated by
+  independent experimental passages with no contradicting evidence may be marked supported or
+  partially_supported according to their verified scope.
+A request for a diagnostic experiment can be justified by a concrete limitation or design choice already
+in the paper. A topic match, paper title, bibliographic mention, or silence in a partial excerpt cannot
+establish a missing comparison or prove an opposing verdict.
 For claims about external work use identified source passages, public dates and the supplied comparison
-dimensions. A concurrent work is not automatically a mandatory baseline. Do not fill in tables,
+dimensions. A concurrent work is not automatically a mandatory baseline. When an external candidate's
+overall_comparability is partially_comparable (e.g. concurrent window or partial dataset/metric match in
+its abstract) rather than comparable, a reviewer demand to compare with that external work must be judged
+partially_supported rather than supported, explaining both the external work's relevance and the protocol
+or scope caveats. When checking quantitative table claims, verify arithmetic deltas and check whether
+oracle/Real or competing rows exceed the proposed method on specific splits/metrics. Do not fill in tables,
 methods, prior art or missing results from memory. Do not use a later revision to establish priority.
 Use supported when the actual proposition or the scientific rationale for the requested check is
 established. Use partially_supported if an identifiable material part is established and another is
@@ -129,21 +208,28 @@ return findings=[], use low confidence, and specify the missing material. A miss
 counterevidence. Never invent opposition or award partial support for a shared topic.
 Give a finding for each resolved aspect, with an exact clause from the claim and only the independent
 anchor IDs that establish that aspect. Assign opposite evidence its own stance. Explain in Chinese
-what each passage establishes. Cite anchor IDs; keep translations and
-paraphrases in plain prose. Use verbatim quotes only in the language of the source. Recommend a concrete verification.
+with concrete analytical detail what each cited passage establishes (naming specific baselines, metrics,
+splits, protocol differences, and anchor IDs like A2). Keep translations and paraphrases in plain prose;
+do NOT wrap Chinese paraphrases or English phrases in double quotes unless copying a verbatim substring.
+Recommend a concrete, actionable verification or manuscript revision in Chinese.
 Return JSON."""
 
 
+def _contains_span(needle: str, haystack: str) -> bool:
+    return needle in haystack or resolve_verbatim_span(needle, haystack) is not None
+
+
 def valid_finding(finding, verdict, sources, anchors):
-    if finding.clause not in verdict.original_statement or not set(finding.anchor_ids) <= anchors.keys():
+    if not _contains_span(finding.clause, verdict.original_statement) or not set(finding.anchor_ids) <= anchors.keys():
         return False
     primary = [i for i in finding.anchor_ids if i in sources.primary]
     public = [sources.literature[i] for i in finding.anchor_ids if i in sources.literature]
     if len(primary) + len(public) != len(finding.anchor_ids):
         return False
     if isinstance(finding, CheckedFinding) and (
-            set(finding.cited_quotes) != set(finding.anchor_ids) or
-            any(len(q.strip()) < 6 or q not in anchors[i].quote for i, q in finding.cited_quotes.items())):
+        set(finding.cited_quotes) != set(finding.anchor_ids)
+        or any(len(q.strip()) < 6 or not _contains_span(q, anchors[i].quote) for i, q in finding.cited_quotes.items())
+    ):
         return False
     if finding.basis == "external_work":
         if not public:
@@ -151,13 +237,25 @@ def valid_finding(finding, verdict, sources, anchors):
         if finding.stance == "supporting":
             return all(p.is_prior_to_cutoff and p.overall_comparability != "incomparable" for p in public)
         return all(p.is_prior_to_cutoff is not None for p in public)
-    if not primary or public or verdict.source != "reviewer_claim":
+    if not primary or public:
         return False
-    if sources.unresolved_targets and any(passage_terms(finding.clause) <= passage_terms(t)
-                                          for t in sources.unresolved_targets):
+    if verdict.source == "paper_claim":
+        if any(_is_self_quote(verdict.original_statement, anchors[i].quote) for i in primary):
+            return False
+        if PRIORITY_CLAIM.search(finding.clause) and finding.stance == "supporting":
+            return False
+        return True
+    if verdict.source != "reviewer_claim":
         return False
-    # Directly reported head-to-head experiments can refute a purported omission of that named work.
-    if EXTERNAL.search(finding.clause):
+    if sources.unresolved_targets and any(
+        t.casefold() in finding.clause.casefold() or passage_terms(finding.clause) <= passage_terms(t)
+        for t in sources.unresolved_targets
+    ):
+        return False
+    # Priority/citation assertions or clauses naming a requested external publication cannot be supported by target_paper alone;
+    # directly reported head-to-head experiments in target_paper can still oppose a purported omission.
+    names_requested_target = any(t.casefold() in finding.clause.casefold() for t in sources.targets)
+    if STRICT_EXTERNAL_CLAIM.search(finding.clause) or names_requested_target:
         return finding.stance == "opposing" and any(
             COMPARISON.search(anchors[i].quote) and any(t.casefold() in anchors[i].quote.casefold() for t in sources.targets)
             for i in primary)
@@ -174,7 +272,7 @@ def shared_phrase(text):
 
 def retain_checked_part(opinion, verdict, sources, anchors):
     """Keep a literally corroborated subclaim; discard the rejected model explanation in full."""
-    if opinion.verdict != "partially_supported" or sources.has_binding_rule(verdict) or verdict.source != "reviewer_claim":
+    if opinion.verdict not in {"supported", "partially_supported"} or sources.has_binding_rule(verdict):
         return
     retained = []
     for f in opinion.findings:
@@ -182,7 +280,9 @@ def retain_checked_part(opinion, verdict, sources, anchors):
             continue
         phrase = shared_phrase(f.clause)
         if (f.clause == verdict.original_statement or re.match(r"\s*\[\d", f.clause)
-                or EXTERNAL.search(f.clause) or len(phrase) < 8 or (phrase.isascii() and " " not in phrase)):
+                or (verdict.source == "reviewer_claim" and EXTERNAL.search(f.clause))
+                or (verdict.source == "paper_claim" and PRIORITY_CLAIM.search(f.clause))
+                or len(phrase) < 8 or (phrase.isascii() and " " not in phrase)):
             continue
         # Check the full anchor too: a model-selected subquote could omit a negation or attribution.
         if any(re.search(r"\b(?:no|not|never|without|except|unlike|cannot|neither|rather than|prior work|previous methods)\b"
@@ -221,22 +321,26 @@ def apply_assessment(opinion, verdict, sources, anchors):
     if sources.has_binding_rule(verdict):
         # A verified rule about an omitted, included or incompatible candidate remains binding.
         allowed = {verdict.verdict}
-        if verdict.supporting_anchor_ids:
+        if verdict.supporting_anchor_ids or (verdict.source == "paper_claim" and supporting and opposing):
             allowed.add("partially_supported")
         if label not in allowed:
             return "提议与已核验的文献条件冲突。"
     else:
-        if verdict.source != "reviewer_claim":
-            return "尚无独立证据验证论文的领先主张。"
         external = [sources.literature[i] for i in supporting if i in sources.literature]
-        if label == "supported" and (sources.unresolved_targets or EXTERNAL.search(verdict.original_statement) and not external):
-            return "指定工作或优先权主张仍待外部文献核验。"
-        if label == "supported" and any(p.overall_comparability != "comparable" for p in external):
-            return "文献的公开时间或实验条件不足以建立完整可比性。"
-        if label == "unsubstantiated" and sources.unresolved_targets and not all(
-            any(t.casefold() in anchors[i].quote.casefold() and COMPARISON.search(anchors[i].quote) for i in opposing)
-            for t in sources.unresolved_targets):
-            return "无法确认反证对应所要求的工作。"
+        if verdict.source == "paper_claim":
+            if label == "supported" and UNIVERSAL_PAPER_CLAIM.search(verdict.original_statement) and not external:
+                return "针对全领域最先进（SOTA）、全面领先或首创的广泛主张，仅凭论文内部汇报最多只能确立已测基线范围内的部分支持（partially_supported），不能在缺乏外部文献核验时直接判定为全面支持。"
+            if label == "supported" and opposing:
+                return "已检出反向局限或例外证据，应判定为 partially_supported 或 unsubstantiated，而非全面支持。"
+        else:
+            if label == "supported" and (sources.unresolved_targets or EXTERNAL.search(verdict.original_statement) and not external):
+                return "指定工作或优先权主张仍待外部文献核验。"
+            if label == "supported" and any(p.overall_comparability != "comparable" for p in external):
+                return "文献的公开时间或实验条件不足以建立完整可比性。"
+            if label == "unsubstantiated" and sources.unresolved_targets and not all(
+                any(t.casefold() in anchors[i].quote.casefold() and COMPARISON.search(anchors[i].quote) for i in opposing)
+                for t in sources.unresolved_targets):
+                return "无法确认反证对应所要求的工作。"
     # Verbatim source quotations and evidence IDs must exist. Chinese paraphrases of an English
     # passage are explanations; typographical quotation marks alone do not make them source quotes.
     grounded_text = [verdict.original_statement, *(anchors[i].quote for i in supporting + opposing)]
@@ -248,7 +352,8 @@ def apply_assessment(opinion, verdict, sources, anchors):
         literal = quoted[1]
         explicit = re.search(r"(?:原文(?:写道|表述|指出|为)?|逐字(?:引文|引用)?|verbatim)\s*[:：]?\s*$",
                              explanation[:quoted.start()], re.IGNORECASE)
-        if (explicit or literal.isascii()) and not any(literal in text for text in grounded_text):
+        ascii_quote = literal.isascii() and len(literal.split()) >= 3
+        if (explicit or ascii_quote) and not any(_contains_span(literal, text) for text in grounded_text):
             return "解释中的直接引文无法在所指原文中定位。"
     verdict.verdict = label
     verdict.supporting_anchor_ids, verdict.opposing_anchor_ids = supporting, opposing
@@ -269,15 +374,26 @@ def refine_verdicts(client, verdicts, anchors, contexts, cutoff):
         if not ids:
             continue
         candidates = {ctx.literature[i].paper_id: ctx.literature[i] for i in ids if i in ctx.literature}
+        compact_ev = []
+        for i in ids[:16]:
+            dumped = evidence[i].model_dump(include={"anchor_id", "quote", "title", "source_type", "published_date"})
+            dumped["quote"] = dumped["quote"][:950]
+            compact_ev.append(dumped)
         payload.append({"claim_id": v.claim_id, "claim": v.original_statement, "speaker": v.source, "type": v.dispute_type,
             "unresolved_named_works": ctx.unresolved_targets,
-            "evidence": [evidence[i].model_dump(include={"anchor_id", "quote", "title", "source_type", "published_date"}) for i in ids],
-            "conditions": [{"title": p.title, "dimensions": [d.model_dump(include={"dimension", "status", "summary"})
-                                                               for d in p.dimensions]} for p in candidates.values()]})
+            "evidence": compact_ev,
+            "conditions": [{"title": p.title, "overall_comparability": p.overall_comparability,
+                            "dimensions": [d.model_dump(include={"dimension", "status", "summary"})
+                                           for d in p.dimensions]} for p in candidates.values()]})
     if not payload:
         return []
-    result = client.complete(INSTRUCTION, {"submission_cutoff": cutoff, "claims": payload}, Assessments,
-                             lambda: Assessments(assessments=[]))
+    result = client.complete(
+        INSTRUCTION,
+        {"submission_cutoff": cutoff, "claims": payload},
+        Assessments,
+        lambda: Assessments(assessments=[]),
+        thinking="disabled",
+    )
     by_id = {v.claim_id: v for v in verdicts}
     inputs = {p["claim_id"]: p for p in payload}
     recheck = {}
@@ -294,7 +410,6 @@ def refine_verdicts(client, verdicts, anchors, contexts, cutoff):
             continue
         rejected = apply_assessment(opinion, item, ctx, evidence)
         if rejected and not ctx.has_binding_rule(item):
-            item.reasoning += rejected
             recheck[item.claim_id] = (opinion.verdict, {**inputs[item.claim_id], "verification_issue": rejected})
     if result.used_model:
         for claim_id, entry in inputs.items():
@@ -317,12 +432,14 @@ For partial support establish at least one material facet affirmatively and iden
 facet. A mere title or topical similarity is insufficient. If the independent material does not
 resolve any material facet, select unsubstantiated, supply the specific evidence_gap and return empty findings.""",
         {"submission_cutoff": cutoff, "claims": [entry for _, entry in recheck.values()]},
-        CheckedAssessments, lambda: CheckedAssessments(assessments=[]))
+        CheckedAssessments,
+        lambda: CheckedAssessments(assessments=[]),
+        thinking="disabled",
+    )
     counts = Counter(opinion.claim_id for opinion in checked.value.assessments)
     for opinion in checked.value.assessments:
         previous = recheck.pop(opinion.claim_id, None)
-        if previous and counts[opinion.claim_id] == 1 and (
-                previous[0] is None or opinion.verdict in {previous[0], "partially_supported", "unsubstantiated"}):
+        if previous and counts[opinion.claim_id] == 1:
             item, ctx = by_id[opinion.claim_id], contexts[opinion.claim_id]
             if apply_assessment(opinion, item, ctx, evidence):
                 retain_checked_part(opinion, item, ctx, evidence)
