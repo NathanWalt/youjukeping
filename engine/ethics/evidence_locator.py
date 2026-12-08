@@ -68,12 +68,17 @@ def ground_verdicts(verdicts: list[ClaimVerdict], anchors: list[EvidenceAnchor],
         for paper in item.compared_papers:
             for dim in paper.dimensions:
                 dim.evidence_anchor_ids = [a for a in dim.evidence_anchor_ids if a in verified]
-        if strict and not (item.supporting_anchor_ids or item.opposing_anchor_ids):
-            if item.verdict != "abstained_insufficient_evidence":
+        if strict:
+            # Positive judgments require a verified supporting passage. A factual rebuttal
+            # requires a verified opposing passage. Lack of proof has no invented opposition.
+            needs_support = item.verdict in {"supported", "partially_supported"}
+            lost_rebuttal = item.verdict == "unsubstantiated" and not item.opposing_anchor_ids and (
+                bool(verdict.opposing_anchor_ids) or item.confidence > 0.35)
+            if (needs_support and not item.supporting_anchor_ids) or lost_rebuttal:
                 downgraded += 1
-                item.reasoning = "尚无可定位的原文证据足以判定该主张。"
-                item.recommendation = "请提供被比较文献及相关实验段落，再核查该争议。"
-            item.verdict = "abstained_insufficient_evidence"
-            item.confidence = min(item.confidence, 0.35)
+                item.verdict = "unsubstantiated"
+                item.confidence = min(item.confidence, 0.35)
+                item.reasoning = "该判断所需的原文证据未能定位，现有材料不足以证实这项主张。"
+                item.recommendation = "请提供相关原文、实验表或指定文献，人工核对这项判断。"
         results.append(item)
     return results, list(verified.values()), downgraded

@@ -8,7 +8,7 @@ from engine import EvidenceAuditEngine
 from engine.claim_extractor import StudyProfile
 from engine.comparability import compare_paper
 from engine.config import EngineConfig
-from engine.deliberation import ABSTAIN
+from engine.deliberation import Assessment, CheckedAssessment
 from engine.retriever import Literature, Passage
 from engine.synthesis import resolve_requested_works
 
@@ -77,7 +77,8 @@ def test_unverified_evidence_cannot_unlock_a_verdict(tmp_path, invalid):
         return opinion(c, "supported", "supporting", ids, clause="invented" if invalid == "invented_clause" else None,
                        basis="external_work" if invalid == "paper_as_literature" else "experimental_scope")
     v, _, _ = online_audit(tmp_path, paper, review, assess, "citation_dispute")
-    assert v.verdict == ABSTAIN and not v.supporting_anchor_ids
+    assert v.verdict == "unsubstantiated" and v.confidence <= 0.35
+    assert not v.supporting_anchor_ids and not v.opposing_anchor_ids and v.requires_human_verification
 
 
 def test_offline_exact_measurement_requires_independent_text(tmp_path):
@@ -87,15 +88,16 @@ def test_offline_exact_measurement_requires_independent_text(tmp_path):
         return engine.run_audit(AuditRequest(paper_text=paper, review_text=review, dispute_type="missing_baseline"))
     same = audit(f"Results\n{review}")
     assert same.verdicts[0].verdict == "supported" and same.verdicts[0].supporting_anchor_ids
-    assert audit("We discuss latency in robotic systems.").verdicts[0].verdict == ABSTAIN
-    assert audit("").verdicts[0].verdict == ABSTAIN
+    for missing in ("We discuss latency in robotic systems.", ""):
+        v = audit(missing).verdicts[0]
+        assert v.verdict == "unsubstantiated" and not v.opposing_anchor_ids and v.confidence <= 0.35
 
 
 @pytest.mark.parametrize(("reason", "label"), [
     ("A2 报告了这批机器人在室内的测量，支持“样机在十二个房间通过测试”的转述。", "supported"),
-    ('论文原文写道：“样机在二十个房间通过测试”。', ABSTAIN),
-    ('The paper says "tested in twenty different rooms".', ABSTAIN),
-    ("A999 给出了测量结果。", ABSTAIN),
+    ('论文原文写道：“样机在二十个房间通过测试”。', "unsubstantiated"),
+    ('The paper says "tested in twenty different rooms".', "unsubstantiated"),
+    ("A999 给出了测量结果。", "unsubstantiated"),
 ])
 def test_translated_explanation_and_literal_quotes_have_distinct_checks(tmp_path, reason, label):
     review = "The robots passed the test in twelve rooms."
@@ -142,12 +144,12 @@ def test_partial_recovery_requires_an_independently_verified_clause_and_excerpt(
         assert v.verdict == "partially_supported" and len(v.supporting_anchor_ids) == 1 and not v.opposing_anchor_ids
         assert next(a for a in result.evidence_anchors if a.anchor_id == v.supporting_anchor_ids[0]).quote == paper
     else:
-        assert v.verdict == ABSTAIN and not v.supporting_anchor_ids
+        assert v.verdict == "unsubstantiated" and not v.supporting_anchor_ids and v.confidence <= 0.35
 
 
 @pytest.mark.parametrize(("paper", "label"), [
     ("The encoder uses spatial filters at each layer.", "partially_supported"),
-    ("The encoder never uses spatial filters at each layer.", ABSTAIN),
+    ("The encoder never uses spatial filters at each layer.", "unsubstantiated"),
 ])
 def test_checked_independent_subclaim_survives_unverifiable_priority(tmp_path, paper, label):
     review = "The authors claim the first system using spatial filters."
@@ -162,7 +164,7 @@ def test_checked_independent_subclaim_survives_unverifiable_priority(tmp_path, p
         return item
     v, _, _ = online_audit(tmp_path, paper, review, assess, "citation_dispute")
     assert v.verdict == label
-    if label != ABSTAIN:
+    if label == "partially_supported":
         assert "using spatial filters" in v.reasoning and not v.opposing_anchor_ids
 
 
@@ -183,4 +185,60 @@ def test_one_concurrent_work_cannot_discredit_a_separate_unresolved_comparison()
     book = EvidenceBook(sources={("target_paper", title): SourceText(raw, raw)})
     ranked = [compare_paper(profile, p, "2024-10-01") for p in works.values()]
     verdict, _ = assess_claim(1, claim, profile, title, works, ranked, book, [], {})
-    assert verdict.verdict == ABSTAIN
+    assert verdict.verdict == "unsubstantiated" and verdict.confidence <= 0.35
+    assert "整项要求" in verdict.reasoning
+
+
+def test_model_and_recheck_schemas_exclude_abstention():
+    for schema in (Assessment, CheckedAssessment):
+        assert set(schema.model_json_schema()["properties"]["verdict"]["enum"]) == {
+            "supported", "partially_supported", "unsubstantiated"}
+
+
+def test_evidence_gap_is_not_a_factual_rebuttal(tmp_path):
+    def assess(c):
+        return {"claim_id": c["claim_id"], "verdict": "unsubstantiated", "confidence": 0.99,
+                "findings": [], "evidence_gap": "baseline_list", "reasoning": "模型声称作者伪造数据。",
+                "recommendation": "请按模型判断处理。"}
+    v, result, calls = online_audit(tmp_path, "We built a robot.", 'The comparison omits "RiverNav".', assess)
+    assert len(calls) == 1 and result.status == "completed"
+    assert v.verdict == "unsubstantiated" and v.confidence <= 0.35 and v.requires_human_verification
+    assert "RiverNav" in v.reasoning and "伪造" not in v.reasoning and "基线清单" in v.recommendation
+    assert not v.supporting_anchor_ids and not v.opposing_anchor_ids and result.ethics_report.requires_human_review
+
+
+@pytest.mark.parametrize("duplicate", [False, True])
+def test_omitted_or_duplicate_model_decisions_are_rechecked(tmp_path, duplicate):
+    calls = []
+    def reply(req):
+        if req.url.host != "api.deepseek.com":
+            return httpx.Response(429)
+        data = json.loads(json.loads(req.content)["messages"][1]["content"])
+        if "submission_cutoff" in data:
+            calls.append(data)
+            reply_items = []
+            if duplicate:
+                item = {"claim_id": data["claims"][0]["claim_id"], "verdict": "unsubstantiated", "findings": [],
+                        "evidence_gap": "public_date", "confidence": 0.2, "reasoning": "日期待查。", "recommendation": "核对日期。"}
+                reply_items = [item, item]
+            value = {"assessments": reply_items}
+        else:
+            value = {"profile": {}, "claims": []}
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(value)}}]})
+    engine = EvidenceAuditEngine(EngineConfig(api_key="test", cache_dir=tmp_path), httpx.MockTransport(reply))
+    review = "The accuracy result generalizes to every building."
+    result = engine.run_audit(AuditRequest(paper_text="A small robot was tested indoors.", review_text=review))
+    assert len(calls) == 2 and "verification_issue" in calls[1]["claims"][0]
+    assert result.status == "completed" and [v.original_statement for v in result.verdicts] == [review]
+    v = result.verdicts[0]
+    assert v.verdict == "unsubstantiated" and v.confidence <= 0.35 and not v.opposing_anchor_ids
+    assert "公开版本的日期" not in v.recommendation
+
+
+def test_repeated_legacy_model_abstention_still_returns_a_decision(tmp_path):
+    def assess(c):
+        return {"claim_id": c["claim_id"], "verdict": "abstained_insufficient_evidence", "findings": [],
+                "reasoning": "证据不足。", "recommendation": "查阅原文。", "confidence": 0.98}
+    v, result, _ = online_audit(tmp_path, "The robot has four wheels.", "The robot cuts latency in half.", assess)
+    assert "local-rules" in result.model_name and v.verdict == "unsubstantiated" and v.confidence <= 0.35
+    assert result.status == "completed" and not v.opposing_anchor_ids

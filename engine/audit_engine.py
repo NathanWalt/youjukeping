@@ -253,13 +253,12 @@ class EvidenceAuditEngine(EvidenceEngineProtocol):
             neutrality = balance(verdicts, anchors, bool(extracted.claims and primary and secondary))
             report = accountability(verdicts, neutrality, fairness, privacy, alert,
                                     len(anchors), downgraded, ethics.enable_human_review_gate)
-            status = "abstained" if all(v.verdict == "abstained_insufficient_evidence" for v in verdicts) else "completed"
             model = self.config.model if "online" in modes else "local-rules"
             if "fallback" in modes:
                 model += f" (fallback from {self.config.model})" if "online" not in modes else " + local-rules"
             return AuditResult(
                 audit_id="audit_" + uuid4().hex, session_id=request.session_id or "sess_" + uuid4().hex,
                 case_id=request.case_id, paper_title=title, submission_cutoff_date=cutoff,
-                status="blocked_by_ethics" if blocked else status, verdicts=verdicts, evidence_anchors=anchors,
+                status="blocked_by_ethics" if blocked else "completed", verdicts=verdicts, evidence_anchors=anchors,
                 ethics_report=report, elapsed_ms=round((monotonic() - start) * 1000), model_name=model, created_at=now(),
             )

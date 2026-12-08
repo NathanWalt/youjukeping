@@ -1,18 +1,28 @@
 """Judge one dispute against located passages, with separate evidence rules for paper and literature."""
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from contracts.schemas import CandidatePaperComparison, VerdictLabel
+from contracts.schemas import CandidatePaperComparison
 
 from .claim_extractor import passages, unique
 from .ethics.neutrality_guard import neutralize
 from .retriever import words
 
-ABSTAIN = "abstained_insufficient_evidence"
+Decision = Literal["supported", "partially_supported", "unsubstantiated"]
+EvidenceGap = Literal["named_work", "public_date", "baseline_list", "experimental_protocol", "reported_results", "paper_excerpt"]
+GAP_ADVICE = {
+    "named_work": ("指定文献的身份或实质关联尚未核实。", "请提供指定文献的题名、链接和相关原文。"),
+    "public_date": ("材料不足以确认指定工作在投稿时已经公开。", "请核对首个公开版本的日期。"),
+    "baseline_list": ("现有摘录不足以确定实验实际包含哪些基线。", "请提供完整的基线清单及对应实验表。"),
+    "experimental_protocol": ("材料未能确定关键实验条件是否可比。", "请核对任务、数据、指标和实验预算。"),
+    "reported_results": ("材料未能核实所述实验结果。", "请提供相关实验表、指标和对应数值。"),
+    "paper_excerpt": ("现有正文未能证实所述细节。", "请提供对应的方法、实验或讨论段落。"),
+}
 # These propositions make a claim about other work. A submission alone establishes neither priority
 # nor the identity, availability or performance of an unexamined competitor.
 EXTERNAL = re.compile(
@@ -30,6 +40,11 @@ class ClaimSources:
     literature: dict[str, CandidatePaperComparison] = field(default_factory=dict)
     targets: list[str] = field(default_factory=list)
     unresolved_targets: list[str] = field(default_factory=list)
+    rule_decision: Decision | None = None
+
+    def has_binding_rule(self, verdict):
+        ids = verdict.opposing_anchor_ids if verdict.verdict == "unsubstantiated" else verdict.supporting_anchor_ids
+        return self.rule_decision == verdict.verdict and bool(ids)
 
 
 def passage_terms(text):
@@ -69,8 +84,9 @@ class Finding(BaseModel):
 
 class Assessment(BaseModel):
     claim_id: str
-    verdict: VerdictLabel
+    verdict: Decision
     findings: list[Finding]
+    evidence_gap: EvidenceGap | None = Field(default=None, description="Missing material when no part is established and there is no direct counterevidence")
     reasoning: str = Field(min_length=2, max_length=1000)
     recommendation: str = Field(min_length=2, max_length=650)
     confidence: float = Field(ge=0, le=1)
@@ -92,7 +108,8 @@ class CheckedAssessments(BaseModel):
     assessments: list[CheckedAssessment]
 
 
-INSTRUCTION = """Evaluate each entire disputed statement, respecting its speaker and qualifications.
+INSTRUCTION = """Return exactly one three-way decision for EVERY supplied claim_id. Assess the entire
+disputed statement, respecting its speaker and qualifications. Never omit a claim or return a fourth label.
 For each material clause distinguish (a) what the submission actually reports, (b) what its stated
 method or experiment design implies about a reviewer's concern/request, and (c) claims of omission,
 priority, or comparability concerning other works. The supplied dispute type is a topic, not a
@@ -104,13 +121,15 @@ or silence in a partial excerpt cannot establish a missing comparison or prove a
 For claims about external work use identified source passages, public dates and the supplied comparison
 dimensions. A concurrent work is not automatically a mandatory baseline. Do not fill in tables,
 methods, prior art or missing results from memory. Do not use a later revision to establish priority.
-Use supported for a materially established proposition, unsubstantiated when evidence rebuts it or
-undercuts a demand, partially_supported when a substantive part is established but another identified
-part is contradicted or unresolved. Use abstained_insufficient_evidence when there is no decisive
-evidence for any material part. A shared topic is not partial support. State the specific remaining gap.
+Use supported when the actual proposition or the scientific rationale for the requested check is
+established. Use partially_supported if an identifiable material part is established and another is
+contradicted or unresolved. Use unsubstantiated when evidence undercuts the claim OR none of its
+material parts can be substantiated from the supplied record. In the latter case set evidence_gap,
+return findings=[], use low confidence, and specify the missing material. A missing source is not
+counterevidence. Never invent opposition or award partial support for a shared topic.
 Give a finding for each resolved aspect, with an exact clause from the claim and only the independent
-anchor IDs that establish that aspect. Assign opposite evidence its own stance. Abstention can have no
-findings. Explain in Chinese what each passage establishes. Cite anchor IDs; keep translations and
+anchor IDs that establish that aspect. Assign opposite evidence its own stance. Explain in Chinese
+what each passage establishes. Cite anchor IDs; keep translations and
 paraphrases in plain prose. Use verbatim quotes only in the language of the source. Recommend a concrete verification.
 Return JSON."""
 
@@ -155,7 +174,7 @@ def shared_phrase(text):
 
 def retain_checked_part(opinion, verdict, sources, anchors):
     """Keep a literally corroborated subclaim; discard the rejected model explanation in full."""
-    if opinion.verdict != "partially_supported" or verdict.verdict != ABSTAIN or verdict.source != "reviewer_claim":
+    if opinion.verdict != "partially_supported" or sources.has_binding_rule(verdict) or verdict.source != "reviewer_claim":
         return
     retained = []
     for f in opinion.findings:
@@ -187,16 +206,26 @@ def apply_assessment(opinion, verdict, sources, anchors):
     supporting = unique(i for f in opinion.findings if f.stance == "supporting" for i in f.anchor_ids)
     opposing = unique(i for f in opinion.findings if f.stance == "opposing" for i in f.anchor_ids)
     label = opinion.verdict
+    if label == "unsubstantiated" and not opinion.findings and opinion.evidence_gap:
+        if sources.has_binding_rule(verdict) or verdict.supporting_anchor_ids:
+            return "已有独立证据支持至少一部分主张，须核对其适用范围。"
+        gap, action = GAP_ADVICE[opinion.evidence_gap]
+        works = "待核文献包括" + "、".join(sources.unresolved_targets) + "。" if sources.unresolved_targets else ""
+        verdict.verdict = "unsubstantiated"
+        verdict.confidence = min(0.35, opinion.confidence)
+        verdict.reasoning = "当前材料不足以证实这项主张。" + gap + works
+        verdict.recommendation = action
+        return None
     if (label in {"supported", "partially_supported"} and not supporting) or (label == "unsubstantiated" and not opposing):
         return "提议的结论缺少对应方向的证据。"
-    if verdict.verdict != ABSTAIN:
+    if sources.has_binding_rule(verdict):
         # A verified rule about an omitted, included or incompatible candidate remains binding.
-        allowed = {verdict.verdict, ABSTAIN}
+        allowed = {verdict.verdict}
         if verdict.supporting_anchor_ids:
             allowed.add("partially_supported")
         if label not in allowed:
             return "提议与已核验的文献条件冲突。"
-    elif label != ABSTAIN:
+    else:
         if verdict.source != "reviewer_claim":
             return "尚无独立证据验证论文的领先主张。"
         external = [sources.literature[i] for i in supporting if i in sources.literature]
@@ -223,7 +252,7 @@ def apply_assessment(opinion, verdict, sources, anchors):
             return "解释中的直接引文无法在所指原文中定位。"
     verdict.verdict = label
     verdict.supporting_anchor_ids, verdict.opposing_anchor_ids = supporting, opposing
-    verdict.confidence = min(opinion.confidence, 0.45 if label == ABSTAIN else 0.95)
+    verdict.confidence = min(opinion.confidence, 0.95)
     verdict.reasoning = neutralize(opinion.reasoning)
     verdict.recommendation = neutralize(opinion.recommendation)
     return None
@@ -253,16 +282,24 @@ def refine_verdicts(client, verdicts, anchors, contexts, cutoff):
     inputs = {p["claim_id"]: p for p in payload}
     recheck = {}
     seen = set()
+    counts = Counter(opinion.claim_id for opinion in result.value.assessments)
     for opinion in result.value.assessments:
-        if opinion.claim_id in by_id and opinion.claim_id not in seen:
-            item = by_id[opinion.claim_id]
-            rejected = apply_assessment(opinion, item, contexts[opinion.claim_id], evidence)
-            if rejected and item.verdict == ABSTAIN:
-                item.reasoning += rejected
-                if opinion.verdict != ABSTAIN and any(valid_finding(f, item, contexts[item.claim_id], evidence)
-                                                       for f in opinion.findings):
-                    recheck[item.claim_id] = (opinion.verdict, {**inputs[item.claim_id], "verification_issue": rejected})
-            seen.add(opinion.claim_id)
+        if opinion.claim_id not in inputs or opinion.claim_id in seen:
+            continue
+        seen.add(opinion.claim_id)
+        item, ctx = by_id[opinion.claim_id], contexts[opinion.claim_id]
+        if counts[item.claim_id] != 1:
+            if not ctx.has_binding_rule(item):
+                recheck[item.claim_id] = (None, {**inputs[item.claim_id], "verification_issue": "同一主张收到了重复判断，请给出一个结论。"})
+            continue
+        rejected = apply_assessment(opinion, item, ctx, evidence)
+        if rejected and not ctx.has_binding_rule(item):
+            item.reasoning += rejected
+            recheck[item.claim_id] = (opinion.verdict, {**inputs[item.claim_id], "verification_issue": rejected})
+    if result.used_model:
+        for claim_id, entry in inputs.items():
+            if claim_id not in seen and not contexts[claim_id].has_binding_rule(by_id[claim_id]):
+                recheck[claim_id] = (None, {**entry, "verification_issue": "请给出这条遗漏主张的三选一判断。"})
     if not recheck:
         return [result]
     # One bounded verification call for a mixed or poorly cited answer. Re-assess each material
@@ -278,12 +315,14 @@ too if needed. Never infer a missing baseline, a small sample count, a prior-art
 performance from abstract silence. Use plain Chinese explanations without quoted paraphrases.
 For partial support establish at least one material facet affirmatively and identify the unresolved
 facet. A mere title or topical similarity is insufficient. If the independent material does not
-resolve a facet, abstain with no findings.""",
+resolve any material facet, select unsubstantiated, supply the specific evidence_gap and return empty findings.""",
         {"submission_cutoff": cutoff, "claims": [entry for _, entry in recheck.values()]},
         CheckedAssessments, lambda: CheckedAssessments(assessments=[]))
+    counts = Counter(opinion.claim_id for opinion in checked.value.assessments)
     for opinion in checked.value.assessments:
         previous = recheck.pop(opinion.claim_id, None)
-        if previous and opinion.verdict in {previous[0], "partially_supported", ABSTAIN}:
+        if previous and counts[opinion.claim_id] == 1 and (
+                previous[0] is None or opinion.verdict in {previous[0], "partially_supported", "unsubstantiated"}):
             item, ctx = by_id[opinion.claim_id], contexts[opinion.claim_id]
             if apply_assessment(opinion, item, ctx, evidence):
                 retain_checked_part(opinion, item, ctx, evidence)
