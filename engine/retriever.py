@@ -248,9 +248,18 @@ def deduplicate(papers: list[Literature]) -> list[Literature]:
                 previous.citation_snapshot_date = paper.citation_snapshot_date
             if not previous.authors:
                 previous.authors = paper.authors
-            if not previous.passages or (paper.source == "arXiv" and previous.source in {"Semantic Scholar", "OpenAlex"}):
+            if paper.paper_id.startswith("arxiv:") and not previous.paper_id.startswith("arxiv:"):
+                previous.paper_id = paper.paper_id
+            if (
+                not previous.passages
+                or (paper.source == "arXiv v1" and previous.source != "arXiv v1")
+                or (paper.source.startswith("arXiv") and previous.source in {"Semantic Scholar", "OpenAlex"})
+            ):
                 previous.passages, previous.profile = paper.passages, paper.profile
                 previous.url, previous.source = paper.url, paper.source
+            for fname in ("tasks", "datasets", "metrics", "protocols", "methods", "theories", "baselines"):
+                if not getattr(previous.profile, fname) and getattr(paper.profile, fname):
+                    setattr(previous.profile, fname, list(getattr(paper.profile, fname)))
             previous.aliases = unique([*previous.aliases, paper.paper_id, *paper.aliases])
         by_id[paper.paper_id] = by_title[title_key(paper.title)] = previous
     return merged
@@ -352,13 +361,15 @@ class AcademicRetriever:
 
     def search(self, queries: list[str], limit: int = 12, unavailable: set | None = None, *,
                cutoff: str | None = None, named_works: tuple[str, ...] = ()) -> list[Literature]:
-        terms = unique(re.sub(r'["\x00-\x1f]', " ", q).strip()[:150] for q in queries)[:8]
+        cleaned = unique(re.sub(r'["\x00-\x1f]', " ", q).strip()[:150] for q in queries)
+        named_set = {re.sub(r'["\x00-\x1f]', " ", w).strip()[:150] for w in named_works}
+        named = [t for t in cleaned if t in named_set][:6]
+        topics = [t for t in cleaned if t not in named_set][:8]
+        terms = [*named, *topics]
         if not terms:
             return []
         if unavailable is None:
             unavailable = set()
-        named = [t for t in terms if t in named_works]
-        topics = [t for t in terms if t not in named]
         live_papers: list[Literature] = []
         session = httpx.Client(timeout=self.config.timeout, transport=self.transport) if self.config.online else nullcontext(None)
         workers = 6 if self.enable_openalex else 2
@@ -388,20 +399,32 @@ class AcademicRetriever:
             if all_live_down:
                 seed_pool = list(self.seed)
             else:
+                query_blob = " ".join((*queries, *named_works)).casefold()
                 seed_pool = [
                     s for s in self.seed
                     if any(names_work(t, s) for t in (*terms, *named_works))
+                    or any(
+                        len(alias) >= 5
+                        and any(ch.isupper() or ch.isdigit() or ch == "-" for ch in alias[1:])
+                        and re.search(rf"(?<![a-z0-9]){re.escape(alias.casefold())}(?![a-z0-9])", query_blob)
+                        for alias in s.aliases
+                    )
                 ]
             papers = [*live_papers, *seed_pool]
             scored = []
             for p in deduplicate(papers):
                 exact = any(names_work(t, p) for t in (*named_works, *named))
+                title_exact = any(
+                    title_key(t) in {title_key(n) for n in (p.title, p.title.split(":")[0], p.paper_id, *p.aliases)}
+                    for t in (*named_works, *named)
+                )
                 if cutoff and p.published_date and p.published_date > cutoff and not exact:
                     continue
-                score = max(relevance(q, p) for q in terms)
+                score = 2.0 if exact else max(relevance(q, p) for q in terms)
                 if score >= 0.4:
-                    scored.append((not exact, -score, p.paper_id, p))
-            ranked = [entry[-1] for entry in sorted(scored, key=lambda entry: entry[:3])[:limit]]
+                    scored.append((not title_exact, not exact, -score, p.paper_id, p))
+            cap = max(limit, len(named_works)) if named_works else limit
+            ranked = [entry[-1] for entry in sorted(scored, key=lambda entry: entry[:4])[:cap]]
             if cutoff:
                 self._restore_early_versions(client, ranked, cutoff, unavailable)
             return ranked

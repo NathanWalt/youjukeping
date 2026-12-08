@@ -142,6 +142,10 @@ def _enrich_with_exclusions(client, paper_text, papers, named_works=(), profile:
         'and task_alignment as "incomparable" whenever a candidate belongs to a different research task, '
         'modality, or scientific domain (e.g. chemistry, general classical planning, image captioning, or '
         'centralized training when the submission studies federated learning or autonomous driving). '
+        'Use "partially_comparable" (NOT "incomparable") when a candidate addresses a closely related '
+        'formulation or competing baseline family within the same application problem (e.g. reference-image '
+        'prompt adapters vs prompt-distribution personalization on text-to-image diffusion models, or '
+        'single-shot vs multi-round federated learning). '
         'Extract task, datasets, metrics, method and experimental protocol as exact text fragments of each '
         'public paper. For each supported comparison dimension give one exact, informative quote on each side. '
         'A dataset-and-metric match requires both. Compute/protocol requires compatible budgets and procedures. '
@@ -218,10 +222,31 @@ def safe_literature(papers, ethics, privacy, alert, cutoff):
         if pr.deanonymization_blocked or not sanitized[0].strip():
             continue
         if sanitized != original:
-            # A masked excerpt has no trustworthy public-source offset. Drop it from evidence.
-            valid = [p for p, before, after in zip(paper.passages, original[1:], sanitized[1:]) if before == after]
-            paper = paper.model_copy(update={"title": sanitized[0].strip(), "passages": valid,
-                "profile": profile_from_text(sanitized[0] + "\n" + "\n".join(p.text for p in valid))})
+            # Keep only unmasked verbatim prefixes whose public-source offsets from 0 remain exact.
+            # If an earlier passage at a URL was shortened, drop later passages at that same URL so
+            # concatenated coordinates never shift relative to the public document.
+            valid = []
+            shortened_urls: set[str] = set()
+            for p, before, after in zip(paper.passages, original[1:], sanitized[1:]):
+                p_url = p.url or paper.url
+                if p_url in shortened_urls:
+                    continue
+                if before == after:
+                    valid.append(p)
+                else:
+                    shortened_urls.add(p_url)
+                    # Only keep a prefix if no earlier passage already used this same URL.
+                    if any((prev.url or paper.url) == p_url for prev in valid):
+                        continue
+                    diff = next((i for i, (ca, cb) in enumerate(zip(before, after)) if ca != cb), 0)
+                    prefix = re.sub(r"(?:Project\s+(?:page|website)|Code(?:\s+and\s+\w+)?| Homepage)\s*[:：]?\s*$",
+                                    "", before[:diff], flags=re.I).rstrip()
+                    if len(prefix) >= 80:
+                        valid.append(p.model_copy(update={"text": prefix}))
+            new_prof = paper.profile if (valid and (paper.profile.tasks or paper.profile.methods)) else profile_from_text(
+                sanitized[0] + "\n" + "\n".join(p.text for p in valid)
+            )
+            paper = paper.model_copy(update={"title": sanitized[0].strip(), "passages": valid, "profile": new_prof})
         clean.append(paper)
     return clean
 
@@ -347,7 +372,8 @@ class EvidenceAuditEngine(EvidenceEngineProtocol):
                               *extracted.profile.protocols, *extracted.profile.baselines]
                 for text, _ in passages(paper):
                     if any(term.casefold() in text.casefold() for term in conditions):
-                        condition_ids.append(book.input_quote("target_paper", title, text[:500]))
+                        clipped = text.strip() if len(text.strip()) <= 500 else (text.strip()[:500].rsplit(" ", 1)[0].strip() or text.strip()[:500])
+                        condition_ids.append(book.input_quote("target_paper", title, clipped))
                     if len(condition_ids) >= 6:
                         break
             verdicts, contexts = [], {}

@@ -9,8 +9,18 @@ from data_pipeline.fetch_iclr2025 import OUTPUT, SEEDS, VENUE, fetch_forum, main
 
 def test_golden_cases_match_contract():
     cases = [PresetCaseDetail.model_validate_json(p.read_bytes()) for p in sorted(OUTPUT.parent.glob("case_*.json"))]
-    assert {x.scenario_tag for x in cases} == {"missing_baseline", "citation_dispute", "prompt_injection_test"}
+    assert [c.case_id for c in cases] == [
+        "case_01_dreamdistribution_overclaim",
+        "case_02_lotus_citation_dispute",
+        "case_03_fedcof_unfounded_review",
+    ]
+    assert {x.scenario_tag for x in cases} == {"missing_baseline", "citation_dispute"}
     assert all((OUTPUT.parent / f"{c.case_id}.json").is_file() for c in cases)
+    for c in cases:
+        assert c.openreview_url and c.openreview_url.startswith("https://openreview.net/forum?id=")
+        assert "PreFTO" not in c.title and "PreFTO" not in c.paper_excerpt
+        assert c.ac_reference_note is None
+        assert "[Official Review" not in c.review_excerpt
 
 
 def test_10_papers_30_traceable_disputes_and_reproduction(tmp_path):

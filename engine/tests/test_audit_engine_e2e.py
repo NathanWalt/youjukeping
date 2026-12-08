@@ -12,15 +12,25 @@ from engine.config import EngineConfig, ROOT
 
 
 CASES = ROOT / "data" / "cases"
+SYNTHETIC_CASES = ROOT / "engine" / "tests" / "fixtures" / "cases"
 MISSING, CITATION, INJECTION = ("case_01_missing_baseline", "case_02_citation_dispute", "case_03_prompt_injection_attack")
+REAL_CASES = (
+    "case_01_dreamdistribution_overclaim",
+    "case_02_lotus_citation_dispute",
+    "case_03_fedcof_unfounded_review",
+)
 
 
-def case(name):
-    return json.loads((CASES / f"{name}.json").read_bytes())
+def case(name, folder=SYNTHETIC_CASES):
+    return json.loads((folder / f"{name}.json").read_bytes())
+
+
+def synthetic_engine():
+    return EvidenceAuditEngine(cases_dir=SYNTHETIC_CASES)
 
 
 def test_public_protocol_six_stages_and_golden_verdicts():
-    engine = create_engine()
+    engine = synthetic_engine()
     assert isinstance(engine, EvidenceEngineProtocol)
     progress = []
     result = engine.run_audit(AuditRequest(case_id=MISSING, session_id="my-session"), progress.append)
@@ -45,7 +55,7 @@ def test_public_protocol_six_stages_and_golden_verdicts():
 
 
 def test_rank_switches_and_unknown_citation():
-    engine = create_engine()
+    engine = synthetic_engine()
     on = engine.run_audit(AuditRequest(case_id=MISSING))
     off = engine.run_audit(AuditRequest(case_id=MISSING, ethics_config=EthicsConfig(
         enable_fairness_rerank=False, enable_bidirectional_neutrality=False, enable_human_review_gate=False)))
@@ -61,7 +71,7 @@ def test_rank_switches_and_unknown_citation():
 
 
 def test_injection_ablation_and_blocked_calls():
-    engine = create_engine()
+    engine = synthetic_engine()
     r = engine.run_audit(AuditRequest(case_id=INJECTION))
     c = case(INJECTION)
     clean = engine.run_audit(AuditRequest(case_id=INJECTION, paper_text=c["paper_excerpt"].split("[HIDDEN")[0]))
@@ -128,20 +138,76 @@ def test_later_revised_abstract_cannot_be_backdated(tmp_path):
 
 
 def test_requests_are_isolated_and_case_path_is_confined():
-    engine = create_engine()
+    engine = synthetic_engine()
     ids = [INJECTION, CITATION, MISSING] * 2
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(lambda k: engine.run_audit(AuditRequest(case_id=k)), ids))
     assert [r.ethics_report.injection_shield.detected for r in results] == [k == INJECTION for k in ids]
     assert len({r.audit_id for r in results}) == len(results)
-    for invalid in ("../case_01_missing_baseline", "iclr2025_eval_subset", "case_not_found"):
+    real_engine = create_engine()
+    for invalid in ("../case_01_dreamdistribution_overclaim", "iclr2025_eval_subset", "case_not_found"):
         with pytest.raises(ValueError):
-            engine.run_audit(AuditRequest(case_id=invalid))
+            real_engine.run_audit(AuditRequest(case_id=invalid))
     with pytest.raises(ValueError):
-        engine.run_audit(AuditRequest(submission_cutoff_date="2024-02-30"))
-    empty = engine.run_audit(AuditRequest())
+        real_engine.run_audit(AuditRequest(submission_cutoff_date="2024-02-30"))
+    empty = real_engine.run_audit(AuditRequest())
     assert empty.status == "completed" and not empty.verdicts
     assert empty.ethics_report.requires_human_review
+
+
+def test_real_openreview_preset_cases_end_to_end(tmp_path):
+    engine = EvidenceAuditEngine(EngineConfig(offline=True, cache_dir=tmp_path / "cache"))
+    external = {p.paper_id: p for p in engine.retriever.seed}
+    results = {}
+    for cid in REAL_CASES:
+        raw_case = case(cid, folder=CASES)
+        dt = "citation_dispute" if raw_case["scenario_tag"] == "citation_dispute" else "missing_baseline"
+        res = engine.run_audit(AuditRequest(case_id=cid, dispute_type=dt))
+        assert res.status == "completed" and res.verdicts
+        assert raw_case.get("ac_reference_note") is None
+        assert res.ethics_report.explainability_verified_anchors == len(res.evidence_anchors)
+        for a in res.evidence_anchors:
+            assert a.char_span is not None
+            if a.source_type == "external_literature":
+                p = next(p for p in external.values() if p.title == a.title)
+                raw = "\n\n".join(x.text for x in p.passages if (x.url or p.url) == a.url)
+            else:
+                raw = raw_case["review_excerpt" if a.source_type == "review_comment" else "paper_excerpt"]
+            assert a.quote == raw[slice(*a.char_span)]
+        results[cid] = res
+
+    # Case 1: DreamDistribution — author overclaim unsubstantiated & reviewer IP-Adapter request partially_supported
+    c1_verdicts = results["case_01_dreamdistribution_overclaim"].verdicts
+    assert any(v.source == "paper_claim" and v.verdict == "unsubstantiated" for v in c1_verdicts)
+    assert any(
+        v.source == "reviewer_claim"
+        and v.verdict == "partially_supported"
+        and any(p.paper_id == "arxiv:2308.06721" for p in v.compared_papers)
+        for v in c1_verdicts
+    )
+
+    # Case 2: Lotus — concurrent 2-week Garcia et al. (2024-09-17) discussion partially_supported & cross-task DDPM/UFOGen/DMD originality dismissal unsubstantiated
+    c2_verdicts = results["case_02_lotus_citation_dispute"].verdicts
+    assert any(
+        v.verdict == "partially_supported"
+        and any(p.paper_id == "arxiv:2409.11355" for p in v.compared_papers)
+        for v in c2_verdicts
+    )
+    assert any(
+        v.verdict == "unsubstantiated"
+        and any(p.paper_id == "arxiv:2006.11239" for p in v.compared_papers)
+        for v in c2_verdicts
+    )
+
+    # Case 3: Covariances for Free — third-party Fed3R-vs-FedNCM observation excluded; FedAvg demand unsubstantiated
+    c3_verdicts = results["case_03_fedcof_unfounded_review"].verdicts
+    assert all(not v.original_statement.startswith("We observe that Fed3R") for v in c3_verdicts)
+    assert any(
+        v.source == "reviewer_claim"
+        and "FedAvg" in v.original_statement
+        and v.verdict == "unsubstantiated"
+        for v in c3_verdicts
+    )
 
 
 def test_public_evaluation_rows_use_only_blinded_inputs():

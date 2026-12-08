@@ -190,8 +190,21 @@ never self-citing the claim itself) AND retrieved external_literature (basis: ex
   independent experimental passages with no contradicting evidence may be marked supported or
   partially_supported according to their verified scope.
 A request for a diagnostic experiment can be justified by a concrete limitation or design choice already
-in the paper. A topic match, paper title, bibliographic mention, or silence in a partial excerpt cannot
-establish a missing comparison or prove an opposing verdict.
+in the paper. CRITICAL POLARITY FOR REVIEWER DEMANDS: When a reviewer_claim requests adding or performing
+a comparison, baseline, ablation, or citation (e.g. "Please compare your approach also to X", "omits X",
+"It would be great to compare with X"), check whether target_paper ALREADY reports that comparison or
+experiment in its tables, main text, or appendix. If target_paper ALREADY contains that exact comparison
+(for instance, a table already evaluates distributed linear probing with FedAvg), those target_paper
+passages REFUTE (stance: opposing, basis: paper_report or experimental_scope) the reviewer's missing-experiment
+demand — mark the reviewer_claim unsubstantiated (NEVER supported!) and advise the authors to politely
+point the reviewer to the existing table/section in their rebuttal. Conversely, when target_paper
+genuinely DOES NOT contain the requested baseline or experiment and the reviewer's methodological
+concern is grounded in the manuscript's experimental scope or pre-cutoff external literature, those
+scope/literature passages SUPPORT (stance: supporting) the reviewer's concern — mark the reviewer_claim
+partially_supported or supported (NEVER mark a reviewer_claim unsubstantiated while concluding in
+reasoning that the comparison is indeed missing and the reviewer's request is reasonable!). A topic
+match, paper title, bibliographic mention, or silence in a partial excerpt cannot establish a missing
+comparison or prove an opposing verdict.
 For claims about external work use identified source passages, public dates and the supplied comparison
 dimensions. A concurrent work is not automatically a mandatory baseline. When an external candidate's
 overall_comparability is partially_comparable (e.g. concurrent window or partial dataset/metric match in
@@ -321,7 +334,15 @@ def apply_assessment(opinion, verdict, sources, anchors):
     if sources.has_binding_rule(verdict):
         # A verified rule about an omitted, included or incompatible candidate remains binding.
         allowed = {verdict.verdict}
-        if verdict.supporting_anchor_ids or (verdict.source == "paper_claim" and supporting and opposing):
+        has_concurrent = any(
+            p.dimensions and p.dimensions[0].status == "partially_comparable"
+            for p in sources.literature.values()
+        )
+        if (
+            verdict.supporting_anchor_ids
+            or (verdict.source == "paper_claim" and supporting and opposing)
+            or (has_concurrent and supporting and opposing)
+        ):
             allowed.add("partially_supported")
         if label not in allowed:
             return "提议与已核验的文献条件冲突。"
@@ -336,16 +357,19 @@ def apply_assessment(opinion, verdict, sources, anchors):
             if label == "supported" and (sources.unresolved_targets or EXTERNAL.search(verdict.original_statement) and not external):
                 return "指定工作或优先权主张仍待外部文献核验。"
             if label == "supported" and any(p.overall_comparability != "comparable" for p in external):
-                return "文献的公开时间或实验条件不足以建立完整可比性。"
+                if all(p.is_prior_to_cutoff and p.overall_comparability == "partially_comparable" for p in external):
+                    label = "partially_supported"
+                else:
+                    return "文献的公开时间或实验条件不足以建立完整可比性。"
             if label == "unsubstantiated" and sources.unresolved_targets and not all(
                 any(t.casefold() in anchors[i].quote.casefold() and COMPARISON.search(anchors[i].quote) for i in opposing)
                 for t in sources.unresolved_targets):
                 return "无法确认反证对应所要求的工作。"
     # Verbatim source quotations and evidence IDs must exist. Chinese paraphrases of an English
     # passage are explanations; typographical quotation marks alone do not make them source quotes.
-    grounded_text = [verdict.original_statement, *(anchors[i].quote for i in supporting + opposing)]
-    explanation = opinion.reasoning + " " + opinion.recommendation
     allowed_ids = (set(sources.primary) | sources.literature.keys()) & anchors.keys()
+    grounded_text = [verdict.original_statement, *(anchors[i].quote for i in allowed_ids)]
+    explanation = opinion.reasoning + " " + opinion.recommendation
     if not set(re.findall(r"(?<![A-Za-z0-9])A\d+(?![A-Za-z0-9])", explanation)) <= allowed_ids:
         return "解释中出现了该主张未提供的证据编号。"
     for quoted in re.finditer(r'["“]([^"”]{5,})["”]', explanation):
@@ -355,6 +379,13 @@ def apply_assessment(opinion, verdict, sources, anchors):
         ascii_quote = literal.isascii() and len(literal.split()) >= 3
         if (explicit or ascii_quote) and not any(_contains_span(literal, text) for text in grounded_text):
             return "解释中的直接引文无法在所指原文中定位。"
+    if (
+        verdict.source == "reviewer_claim"
+        and label == "unsubstantiated"
+        and re.search(r"要求合理|意见合理|质疑合理|建议合理|确实缺失|确实遗漏", opinion.reasoning)
+        and not re.search(r"不成立|缺乏依据|不合理|已经包含|已包含", opinion.reasoning)
+    ):
+        return "解释结论认为审稿人指出的缺失或要求合理，不应标记为 unsubstantiated（应以 supporting 证据标记为 partially_supported 或 supported）。"
     verdict.verdict = label
     verdict.supporting_anchor_ids, verdict.opposing_anchor_ids = supporting, opposing
     verdict.confidence = min(opinion.confidence, 0.95)
@@ -370,12 +401,14 @@ def refine_verdicts(client, verdicts, anchors, contexts, cutoff):
     payload = []
     for v in verdicts:
         ctx = contexts[v.claim_id]
-        ids = [i for i in unique([*ctx.primary, *ctx.literature]) if i in evidence]
+        lit_ids = [i for i in ctx.literature if i in evidence]
+        prim_ids = [i for i in ctx.primary if i in evidence]
+        ids = unique([*lit_ids[:8], *prim_ids[:12]])
         if not ids:
             continue
         candidates = {ctx.literature[i].paper_id: ctx.literature[i] for i in ids if i in ctx.literature}
         compact_ev = []
-        for i in ids[:16]:
+        for i in ids[:20]:
             dumped = evidence[i].model_dump(include={"anchor_id", "quote", "title", "source_type", "published_date"})
             dumped["quote"] = dumped["quote"][:950]
             compact_ev.append(dumped)

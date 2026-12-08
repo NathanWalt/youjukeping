@@ -231,6 +231,646 @@
           "url": "https://arxiv.org/html/2203.02155v1#S1"
         }
       ]
+    },
+    {
+      "paper_id": "arxiv:2308.06721",
+      "title": "IP-Adapter: Text Compatible Image Prompt Adapter for Text-to-Image Diffusion Models",
+      "authors": [
+        "Hu Ye",
+        "Jun Zhang",
+        "Sibo Liu",
+        "Xiao Han",
+        "Wei Yang"
+      ],
+      "published_date": "2023-08-13",
+      "url": "https://arxiv.org/abs/2308.06721v1",
+      "source": "arXiv v1",
+      "citation_count": 1240,
+      "citation_source": "https://arxiv.org/abs/2308.06721v1",
+      "citation_snapshot_date": "2026-12-08",
+      "aliases": [
+        "IP-Adapter",
+        "Ye et al., 2023"
+      ],
+      "profile": {
+        "tasks": [
+          "personalized text-to-image generation",
+          "customized image generation"
+        ],
+        "datasets": [
+          "COCO"
+        ],
+        "metrics": [
+          "CLIP-I",
+          "CLIP-T"
+        ],
+        "protocols": [
+          "Stable Diffusion",
+          "decoupled cross-attention adapter"
+        ],
+        "methods": [
+          "decoupled cross-attention image prompt adapter"
+        ],
+        "theories": [],
+        "baselines": []
+      },
+      "passages": [
+        {
+          "section": "Abstract",
+          "text": "Recent years have witnessed the strong power of large text-to-image diffusion models for the impressive generative capability to create high-fidelity images. However, it is very tricky to generate desired images using only text prompt as it often involves complex prompt engineering. An alternative to text prompt is image prompt, as the saying goes: \"an image is worth a thousand words\". Although existing methods of direct fine-tuning from pretrained models are effective, they require large computing resources and are not compatible with other base models, text prompt, and structural controls. In this paper, we present IP-Adapter, an effective and lightweight adapter to achieve image prompt capability for the pretrained text-to-image diffusion models. The key design of our IP-Adapter is decoupled cross-attention mechanism that separates cross-attention layers for text features and image features. Despite the simplicity of our method, an IP-Adapter with only 22M parameters can achieve comparable or even better performance to a fully fine-tuned image prompt model. As we freeze the pretrained diffusion model, the proposed IP-Adapter can be generalized not only to other custom models fine-tuned from the same base model, but also to controllable generation using existing controllable tools. With the benefit of the decoupled cross-attention strategy, the image prompt can also work well with the text prompt to achieve multimodal image generation. The",
+          "url": "https://arxiv.org/abs/2308.06721v1"
+        }
+      ]
+    },
+    {
+      "paper_id": "arxiv:2208.12242",
+      "title": "DreamBooth: Fine Tuning Text-to-Image Diffusion Models for Subject-Driven Generation",
+      "authors": [
+        "Nataniel Ruiz",
+        "Yuanzhen Li",
+        "Varun Jampani",
+        "Yael Pritch",
+        "Michael Rubinstein",
+        "Kfir Aberman"
+      ],
+      "published_date": "2022-08-25",
+      "url": "https://arxiv.org/abs/2208.12242v1",
+      "source": "arXiv v1",
+      "citation_count": 3450,
+      "citation_source": "https://arxiv.org/abs/2208.12242v1",
+      "citation_snapshot_date": "2026-12-08",
+      "aliases": [
+        "DreamBooth",
+        "Ruiz et al., 2022"
+      ],
+      "profile": {
+        "tasks": [
+          "personalized text-to-image generation",
+          "subject-driven generation"
+        ],
+        "datasets": [
+          "DreamBooth subject dataset"
+        ],
+        "metrics": [
+          "CLIP-I",
+          "DINO",
+          "CLIP-T",
+          "FID"
+        ],
+        "protocols": [
+          "Stable Diffusion",
+          "3-5 reference images",
+          "full model fine-tuning"
+        ],
+        "methods": [
+          "rare token identifier fine-tuning",
+          "class-specific prior preservation loss"
+        ],
+        "theories": [],
+        "baselines": []
+      },
+      "passages": [
+        {
+          "section": "Abstract",
+          "text": "Large text-to-image models achieved a remarkable leap in the evolution of AI, enabling high-quality and diverse synthesis of images from a given text prompt. However, these models lack the ability to mimic the appearance of subjects in a given reference set and synthesize novel renditions of them in different contexts. In this work, we present a new approach for \"personalization\" of text-to-image diffusion models. Given as input just a few images of a subject, we fine-tune a pretrained text-to-image model such that it learns to bind a unique identifier with that specific subject. Once the subject is embedded in the output domain of the model, the unique identifier can be used to synthesize novel photorealistic images of the subject contextualized in different scenes. By leveraging the semantic prior embedded in the model with a new autogenous class-specific prior preservation loss, our technique enables synthesizing the subject in diverse scenes, poses, views and lighting conditions that do not appear in the reference images. We apply our technique to several previously-unassailable tasks, including subject recontextualization, text-guided view synthesis, and artistic rendering, all while preserving the subject's key features. We also provide a new dataset and evaluation protocol for this new task of subject-driven generation.",
+          "url": "https://arxiv.org/abs/2208.12242v1"
+        }
+      ]
+    },
+    {
+      "paper_id": "arxiv:2208.01618",
+      "title": "An Image is Worth One Word: Personalizing Text-to-Image Generation using Textual Inversion",
+      "authors": [
+        "Rinon Gal",
+        "Yuval Alaluf",
+        "Yuval Atzmon",
+        "Or Patashnik",
+        "Amit H. Bermano",
+        "Gal Chechik",
+        "Daniel Cohen-Or"
+      ],
+      "published_date": "2022-08-02",
+      "url": "https://arxiv.org/abs/2208.01618v1",
+      "source": "arXiv v1",
+      "citation_count": 2890,
+      "citation_source": "https://arxiv.org/abs/2208.01618v1",
+      "citation_snapshot_date": "2026-12-08",
+      "aliases": [
+        "Textual Inversion",
+        "Gal et al., 2022"
+      ],
+      "profile": {
+        "tasks": [
+          "personalized text-to-image generation"
+        ],
+        "datasets": [
+          "personalization reference sets"
+        ],
+        "metrics": [
+          "CLIP-I",
+          "CLIP-T",
+          "FID"
+        ],
+        "protocols": [
+          "frozen diffusion model",
+          "3-5 reference images",
+          "single pseudo-word embedding"
+        ],
+        "methods": [
+          "textual embedding inversion"
+        ],
+        "theories": [],
+        "baselines": []
+      },
+      "passages": [
+        {
+          "section": "Abstract",
+          "text": "Text-to-image models offer unprecedented freedom to guide creation through natural language. Yet, it is unclear how such freedom can be exercised to generate images of specific unique concepts, modify their appearance, or compose them in new roles and novel scenes. In other words, we ask: how can we use language-guided models to turn our cat into a painting, or imagine a new product based on our favorite toy? Here we present a simple approach that allows such creative freedom. Using only 3-5 images of a user-provided concept, like an object or a style, we learn to represent it through new \"words\" in the embedding space of a frozen text-to-image model. These \"words\" can be composed into natural language sentences, guiding personalized creation in an intuitive way. Notably, we find evidence that a single word embedding is sufficient for capturing unique and varied concepts. We compare our approach to a wide range of baselines, and demonstrate that it can more faithfully portray the concepts across a range of applications and tasks. Our code, data and new words will be available at:",
+          "url": "https://arxiv.org/abs/2208.01618v1"
+        }
+      ]
+    },
+    {
+      "paper_id": "arxiv:2212.04488",
+      "title": "Multi-Concept Customization of Text-to-Image Diffusion",
+      "authors": [
+        "Nupur Kumari",
+        "Bingliang Zhang",
+        "Richard Zhang",
+        "Eli Shechtman",
+        "Jun-Yan Zhu"
+      ],
+      "published_date": "2022-12-08",
+      "url": "https://arxiv.org/abs/2212.04488v1",
+      "source": "arXiv v1",
+      "citation_count": 1180,
+      "citation_source": "https://arxiv.org/abs/2212.04488v1",
+      "citation_snapshot_date": "2026-12-08",
+      "aliases": [
+        "Custom Diffusion",
+        "Kumari et al., 2023"
+      ],
+      "profile": {
+        "tasks": [
+          "personalized text-to-image generation",
+          "multi-concept customization"
+        ],
+        "datasets": [
+          "multi-concept personalization benchmark"
+        ],
+        "metrics": [
+          "CLIP-I",
+          "DINO",
+          "FID"
+        ],
+        "protocols": [
+          "Stable Diffusion",
+          "cross-attention weight fine-tuning"
+        ],
+        "methods": [
+          "selective cross-attention fine-tuning"
+        ],
+        "theories": [],
+        "baselines": []
+      },
+      "passages": [
+        {
+          "section": "Abstract",
+          "text": "While generative models produce high-quality images of concepts learned from a large-scale database, a user often wishes to synthesize instantiations of their own concepts (for example, their family, pets, or items). Can we teach a model to quickly acquire a new concept, given a few examples? Furthermore, can we compose multiple new concepts together? We propose Custom Diffusion, an efficient method for augmenting existing text-to-image models. We find that only optimizing a few parameters in the text-to-image conditioning mechanism is sufficiently powerful to represent new concepts while enabling fast tuning (~6 minutes). Additionally, we can jointly train for multiple concepts or combine multiple fine-tuned models into one via closed-form constrained optimization. Our fine-tuned model generates variations of multiple new concepts and seamlessly composes them with existing concepts in novel settings. Our method outperforms or performs on par with several baselines and concurrent works in both qualitative and quantitative evaluations while being memory and computationally efficient.",
+          "url": "https://arxiv.org/abs/2212.04488v1"
+        }
+      ]
+    },
+    {
+      "paper_id": "arxiv:2409.11355",
+      "title": "Fine-Tuning Image-Conditional Diffusion Models is Easier than You Think",
+      "authors": [
+        "Gonzalo Martin Garcia",
+        "Karim Knaebel",
+        "Christian Schmidt",
+        "Daan de Geus",
+        "Alexander Hermans",
+        "Bastian Leibe"
+      ],
+      "published_date": "2024-09-17",
+      "url": "https://arxiv.org/abs/2409.11355v1",
+      "source": "arXiv v1",
+      "citation_count": 18,
+      "citation_source": "https://arxiv.org/abs/2409.11355v1",
+      "citation_snapshot_date": "2026-12-08",
+      "aliases": [
+        "Garcia et al., 2024",
+        "Diffusion-E2E-FT"
+      ],
+      "profile": {
+        "tasks": [
+          "zero-shot monocular depth estimation",
+          "zero-shot surface normal estimation",
+          "dense prediction"
+        ],
+        "datasets": [
+          "NYUv2",
+          "KITTI",
+          "ETH3D",
+          "ScanNet"
+        ],
+        "metrics": [
+          "AbsRel",
+          "delta1",
+          "mean angular error"
+        ],
+        "protocols": [
+          "single-step deterministic inference",
+          "pre-trained Stable Diffusion",
+          "end-to-end task loss fine-tuning"
+        ],
+        "methods": [
+          "single-step end-to-end diffusion fine-tuning"
+        ],
+        "theories": [],
+        "baselines": []
+      },
+      "passages": [
+        {
+          "section": "Abstract",
+          "text": "Recent work showed that large diffusion models can be reused as highly precise monocular depth estimators by casting depth estimation as an image-conditional image generation task. While the proposed model achieved state-of-the-art results, high computational demands due to multi-step inference limited its use in many scenarios. In this paper, we show that the perceived inefficiency was caused by a flaw in the inference pipeline that has so far gone unnoticed. The fixed model performs comparably to the best previously reported configuration while being more than 200$\\times$ faster. To optimize for downstream task performance, we perform end-to-end fine-tuning on top of the single-step model with task-specific losses and get a deterministic model that outperforms all other diffusion-based depth and normal estimation models on common zero-shot benchmarks. We surprisingly find that this fine-tuning protocol also works directly on Stable Diffusion and achieves comparable performance to current state-of-the-art diffusion-based depth and normal estimation models, calling into question some of the conclusions drawn from prior works.",
+          "url": "https://arxiv.org/abs/2409.11355v1"
+        }
+      ]
+    },
+    {
+      "paper_id": "arxiv:2006.11239",
+      "title": "Denoising Diffusion Probabilistic Models",
+      "authors": [
+        "Jonathan Ho",
+        "Ajay Jain",
+        "Pieter Abbeel"
+      ],
+      "published_date": "2020-06-19",
+      "url": "https://arxiv.org/abs/2006.11239v1",
+      "source": "arXiv v1",
+      "citation_count": 18400,
+      "citation_source": "https://arxiv.org/abs/2006.11239v1",
+      "citation_snapshot_date": "2026-12-08",
+      "aliases": [
+        "DDPM",
+        "Denoising Diffusion Probabilistic Models",
+        "Ho et al., 2020"
+      ],
+      "profile": {
+        "tasks": [
+          "unconditional image generation",
+          "image synthesis"
+        ],
+        "datasets": [
+          "CIFAR-10",
+          "CelebA-HQ",
+          "LSUN"
+        ],
+        "metrics": [
+          "FID",
+          "Inception Score",
+          "NLL"
+        ],
+        "protocols": [
+          "1000-step iterative Markovian sampling",
+          "training from scratch"
+        ],
+        "methods": [
+          "epsilon noise prediction",
+          "variational diffusion training"
+        ],
+        "theories": [],
+        "baselines": []
+      },
+      "passages": [
+        {
+          "section": "Abstract",
+          "text": "We present high quality image synthesis results using diffusion probabilistic models, a class of latent variable models inspired by considerations from nonequilibrium thermodynamics. Our best results are obtained by training on a weighted variational bound designed according to a novel connection between diffusion probabilistic models and denoising score matching with Langevin dynamics, and our models naturally admit a progressive lossy decompression scheme that can be interpreted as a generalization of autoregressive decoding. On the unconditional CIFAR10 dataset, we obtain an Inception score of 9.46 and a state-of-the-art FID score of 3.17. On 256x256 LSUN, we obtain sample quality similar to ProgressiveGAN. Our implementation is available at https://github.com/hojonathanho/diffusion",
+          "url": "https://arxiv.org/abs/2006.11239v1"
+        }
+      ]
+    },
+    {
+      "paper_id": "arxiv:2311.09257",
+      "title": "UFOGen: You Forward Once Large Scale Text-to-Image Generation via Diffusion GANs",
+      "authors": [
+        "Yanwu Xu",
+        "Yang Zhao",
+        "Zhisheng Xiao",
+        "Tingbo Hou"
+      ],
+      "published_date": "2023-11-14",
+      "url": "https://arxiv.org/abs/2311.09257v1",
+      "source": "arXiv v1",
+      "citation_count": 215,
+      "citation_source": "https://arxiv.org/abs/2311.09257v1",
+      "citation_snapshot_date": "2026-12-08",
+      "aliases": [
+        "UFOGen",
+        "Xu et al., 2023"
+      ],
+      "profile": {
+        "tasks": [
+          "text-to-image generation",
+          "image synthesis"
+        ],
+        "datasets": [
+          "MS-COCO"
+        ],
+        "metrics": [
+          "FID",
+          "CLIP score"
+        ],
+        "protocols": [
+          "one-step adversarial diffusion distillation",
+          "Stable Diffusion"
+        ],
+        "methods": [
+          "diffusion GAN hybrid objective"
+        ],
+        "theories": [],
+        "baselines": []
+      },
+      "passages": [
+        {
+          "section": "Abstract",
+          "text": "Text-to-image diffusion models have demonstrated remarkable capabilities in transforming textual prompts into coherent images, yet the computational cost of their inference remains a persistent challenge. To address this issue, we present UFOGen, a novel generative model designed for ultra-fast, one-step text-to-image synthesis. In contrast to conventional approaches that focus on improving samplers or employing distillation techniques for diffusion models, UFOGen adopts a hybrid methodology, integrating diffusion models with a GAN objective. Leveraging a newly introduced diffusion-GAN objective and initialization with pre-trained diffusion models, UFOGen excels in efficiently generating high-quality images conditioned on textual descriptions in a single step. Beyond traditional text-to-image generation, UFOGen showcases versatility in applications. Notably, UFOGen stands among the pioneering models enabling one-step text-to-image generation and diverse downstream tasks, presenting a significant advancement in the landscape of efficient generative models.",
+          "url": "https://arxiv.org/abs/2311.09257v1"
+        }
+      ]
+    },
+    {
+      "paper_id": "arxiv:2311.18828",
+      "title": "One-step Diffusion with Distribution Matching Distillation",
+      "authors": [
+        "Tianwei Yin",
+        "Michaël Gharbi",
+        "Richard Zhang",
+        "Eli Shechtman",
+        "Fredo Durand",
+        "William T. Freeman",
+        "Taesung Park"
+      ],
+      "published_date": "2023-11-30",
+      "url": "https://arxiv.org/abs/2311.18828v1",
+      "source": "arXiv v1",
+      "citation_count": 340,
+      "citation_source": "https://arxiv.org/abs/2311.18828v1",
+      "citation_snapshot_date": "2026-12-08",
+      "aliases": [
+        "DMD",
+        "Distribution Matching Distillation",
+        "Yin et al., 2024"
+      ],
+      "profile": {
+        "tasks": [
+          "text-to-image generation",
+          "class-conditional image generation"
+        ],
+        "datasets": [
+          "ImageNet",
+          "MS-COCO"
+        ],
+        "metrics": [
+          "FID",
+          "CLIP score"
+        ],
+        "protocols": [
+          "one-step generator distillation",
+          "KL distribution matching"
+        ],
+        "methods": [
+          "distribution matching score distillation"
+        ],
+        "theories": [],
+        "baselines": []
+      },
+      "passages": [
+        {
+          "section": "Abstract",
+          "text": "Diffusion models generate high-quality images but require dozens of forward passes. We introduce Distribution Matching Distillation (DMD), a procedure to transform a diffusion model into a one-step image generator with minimal impact on image quality. We enforce the one-step image generator match the diffusion model at distribution level, by minimizing an approximate KL divergence whose gradient can be expressed as the difference between 2 score functions, one of the target distribution and the other of the synthetic distribution being produced by our one-step generator. The score functions are parameterized as two diffusion models trained separately on each distribution. Combined with a simple regression loss matching the large-scale structure of the multi-step diffusion outputs, our method outperforms all published few-step diffusion approaches, reaching 2.62 FID on ImageNet 64x64 and 11.49 FID on zero-shot COCO-30k, comparable to Stable Diffusion but orders of magnitude faster. Utilizing FP16 inference, our model generates images at 20 FPS on modern hardware.",
+          "url": "https://arxiv.org/abs/2311.18828v1"
+        }
+      ]
+    },
+    {
+      "paper_id": "arxiv:2312.02145",
+      "title": "Repurposing Diffusion-Based Image Generators for Monocular Depth Estimation",
+      "authors": [
+        "Bingxin Ke",
+        "Anton Obukhov",
+        "Shengyu Huang",
+        "Nando Metzger",
+        "Rodrigo Caye Daudt",
+        "Konrad Schindler"
+      ],
+      "published_date": "2023-12-04",
+      "url": "https://arxiv.org/abs/2312.02145v1",
+      "source": "arXiv v1",
+      "citation_count": 620,
+      "citation_source": "https://arxiv.org/abs/2312.02145v1",
+      "citation_snapshot_date": "2026-12-08",
+      "aliases": [
+        "Marigold",
+        "Ke et al., 2023"
+      ],
+      "profile": {
+        "tasks": [
+          "zero-shot monocular depth estimation",
+          "dense prediction"
+        ],
+        "datasets": [
+          "NYUv2",
+          "KITTI",
+          "ETH3D",
+          "ScanNet",
+          "DIODE"
+        ],
+        "metrics": [
+          "AbsRel",
+          "delta1"
+        ],
+        "protocols": [
+          "multi-step iterative denoising",
+          "test-time ensembling",
+          "pre-trained Stable Diffusion"
+        ],
+        "methods": [
+          "latent diffusion depth fine-tuning"
+        ],
+        "theories": [],
+        "baselines": []
+      },
+      "passages": [
+        {
+          "section": "Abstract",
+          "text": "Monocular depth estimation is a fundamental computer vision task. Recovering 3D depth from a single image is geometrically ill-posed and requires scene understanding, so it is not surprising that the rise of deep learning has led to a breakthrough. The impressive progress of monocular depth estimators has mirrored the growth in model capacity, from relatively modest CNNs to large Transformer architectures. Still, monocular depth estimators tend to struggle when presented with images with unfamiliar content and layout, since their knowledge of the visual world is restricted by the data seen during training, and challenged by zero-shot generalization to new domains. This motivates us to explore whether the extensive priors captured in recent generative diffusion models can enable better, more generalizable depth estimation. We introduce Marigold, a method for affine-invariant monocular depth estimation that is derived from Stable Diffusion and retains its rich prior knowledge. The estimator can be fine-tuned in a couple of days on a single GPU using only synthetic training data. It delivers state-of-the-art performance across a wide range of datasets, including over 20% performance gains in specific cases.",
+          "url": "https://arxiv.org/abs/2312.02145v1"
+        }
+      ]
+    },
+    {
+      "paper_id": "arxiv:2406.01116",
+      "title": "Accelerating Heterogeneous Federated Learning with Closed-form Classifiers",
+      "authors": [
+        "Eros Fanì",
+        "Raffaello Camoriano",
+        "Barbara Caputo",
+        "Marco Ciccone"
+      ],
+      "published_date": "2024-06-03",
+      "url": "https://arxiv.org/abs/2406.01116v1",
+      "source": "arXiv v1",
+      "citation_count": 14,
+      "citation_source": "https://arxiv.org/abs/2406.01116v1",
+      "citation_snapshot_date": "2026-12-08",
+      "aliases": [
+        "Fed3R",
+        "Fanì et al., 2024",
+        "Fani et al., 2024"
+      ],
+      "profile": {
+        "tasks": [
+          "federated learning with pre-trained models",
+          "training-free federated classifier initialization"
+        ],
+        "datasets": [
+          "CIFAR100",
+          "ImageNet-R",
+          "CUB200",
+          "Cars",
+          "iNaturalist"
+        ],
+        "metrics": [
+          "classification accuracy",
+          "communication cost (MB)"
+        ],
+        "protocols": [
+          "training-free one-shot aggregation",
+          "frozen pre-trained SqueezeNet / MobileNetV2 / ViT-B/16",
+          "shares second-order feature matrix"
+        ],
+        "methods": [
+          "federated ridge regression (Fed3R)"
+        ],
+        "theories": [],
+        "baselines": []
+      },
+      "passages": [
+        {
+          "section": "Abstract",
+          "text": "Federated Learning (FL) methods often struggle in highly statistically heterogeneous settings. Indeed, non-IID data distributions cause client drift and biased local solutions, particularly pronounced in the final classification layer, negatively impacting convergence speed and accuracy. To address this issue, we introduce Federated Recursive Ridge Regression (Fed3R). Our method fits a Ridge Regression classifier computed in closed form leveraging pre-trained features. Fed3R is immune to statistical heterogeneity and is invariant to the sampling order of the clients. Therefore, it proves particularly effective in cross-device scenarios. Furthermore, it is fast and efficient in terms of communication and computation costs, requiring up to two orders of magnitude fewer resources than the competitors. Finally, we propose to leverage the Fed3R parameters as an initialization for a softmax classifier and subsequently fine-tune the model using any FL algorithm (Fed3R with Fine-Tuning, Fed3R+FT). Our findings also indicate that maintaining a fixed classifier aids in stabilizing the training and learning more discriminative features in cross-device settings. Official website:",
+          "url": "https://arxiv.org/abs/2406.01116v1"
+        }
+      ]
+    },
+    {
+      "paper_id": "arxiv:2306.03937",
+      "title": "Guiding The Last Layer in Federated Learning with Pre-Trained Models",
+      "authors": [
+        "Gwen Legate",
+        "Nicolas Bernier",
+        "Lucas Caccia",
+        "Edouard Oyallon",
+        "Eugene Belilovsky"
+      ],
+      "published_date": "2023-06-06",
+      "url": "https://arxiv.org/abs/2306.03937v1",
+      "source": "arXiv v1",
+      "citation_count": 42,
+      "citation_source": "https://arxiv.org/abs/2306.03937v1",
+      "citation_snapshot_date": "2026-12-08",
+      "aliases": [
+        "FedNCM",
+        "Legate et al., 2023",
+        "Legate et al., 2023a"
+      ],
+      "profile": {
+        "tasks": [
+          "federated learning with pre-trained models",
+          "last-layer federated learning"
+        ],
+        "datasets": [
+          "CIFAR100",
+          "ImageNet-R",
+          "iNaturalist"
+        ],
+        "metrics": [
+          "classification accuracy",
+          "communication cost (MB)"
+        ],
+        "protocols": [
+          "frozen pre-trained backbone",
+          "nearest class mean initialization and FedAvg linear probing"
+        ],
+        "methods": [
+          "FedNCM class-mean initialization",
+          "federated last-layer training"
+        ],
+        "theories": [],
+        "baselines": []
+      },
+      "passages": [
+        {
+          "section": "Abstract",
+          "text": "Federated Learning (FL) is an emerging paradigm that allows a model to be trained across a number of participants without sharing data. Recent works have begun to consider the effects of using pre-trained models as an initialization point for existing FL algorithms; however, these approaches ignore the vast body of efficient transfer learning literature from the centralized learning setting. Here we revisit the problem of FL from a pre-trained model considered in prior work and expand it to a set of computer vision transfer learning problems. We first observe that simply fitting a linear classification head can be efficient and effective in many cases. We then show that in the FL setting, fitting a classifier using the Nearest Class Means (NCM) can be done exactly and orders of magnitude more efficiently than existing proposals, while obtaining strong performance. Finally, we demonstrate that using a two-phase approach of obtaining the classifier and then fine-tuning the model can yield rapid convergence and improved generalization in the federated setting. We demonstrate the potential our method has to reduce communication and compute costs while achieving better model performance.",
+          "url": "https://arxiv.org/abs/2306.03937v1"
+        }
+      ]
+    },
+    {
+      "paper_id": "arxiv:2210.08090",
+      "title": "Where to Begin? On the Impact of Pre-Training and Initialization in Federated Learning",
+      "authors": [
+        "John Nguyen",
+        "Jianyu Wang",
+        "Kshitiz Malik",
+        "Maziar Sanjabi",
+        "Michael Rabbat"
+      ],
+      "published_date": "2022-10-14",
+      "url": "https://arxiv.org/abs/2210.08090v1",
+      "source": "arXiv v1",
+      "citation_count": 165,
+      "citation_source": "https://arxiv.org/abs/2210.08090v1",
+      "citation_snapshot_date": "2026-12-08",
+      "aliases": [
+        "Nguyen et al., 2023",
+        "Where to Begin"
+      ],
+      "profile": {
+        "tasks": [
+          "federated learning with pre-trained models",
+          "end-to-end federated fine-tuning"
+        ],
+        "datasets": [
+          "CIFAR-10",
+          "CIFAR-100",
+          "StackOverflow",
+          "Reddit"
+        ],
+        "metrics": [
+          "classification accuracy",
+          "convergence rounds"
+        ],
+        "protocols": [
+          "multi-round end-to-end FedAvg / FedAdam fine-tuning",
+          "pre-trained backbone initialization"
+        ],
+        "methods": [
+          "pre-trained federated optimization"
+        ],
+        "theories": [],
+        "baselines": []
+      },
+      "passages": [
+        {
+          "section": "Abstract",
+          "text": "An oft-cited challenge of federated learning is the presence of heterogeneity. \\emph{Data heterogeneity} refers to the fact that data from different clients may follow very different distributions. \\emph{System heterogeneity} refers to the fact that client devices have different system capabilities. A considerable number of federated optimization methods address this challenge. In the literature, empirical evaluations usually start federated training from random initialization. However, in many practical applications of federated learning, the server has access to proxy data for the training task that can be used to pre-train a model before starting federated training. We empirically study the impact of starting from a pre-trained model in federated learning using four standard federated learning benchmark datasets. Unsurprisingly, starting from a pre-trained model reduces the training time required to reach a target error rate and enables the training of more accurate models (up to 40\\%) than is possible when starting from random initialization. Surprisingly, we also find that starting federated learning from a pre-trained initialization reduces the effect of both data and system heterogeneity. We recommend that future work proposing and evaluating federated optimization methods evaluate the performance when starting from random and pre-trained initializations. We also believe this study raises several questions for further work on understanding the role of heterogeneity in federated optimization.",
+          "url": "https://arxiv.org/abs/2210.08090v1"
+        }
+      ]
     }
   ]
 }
