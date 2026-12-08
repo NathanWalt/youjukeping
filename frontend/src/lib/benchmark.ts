@@ -46,7 +46,7 @@ export function validReferenceCount(summary: BenchmarkSummary): number {
   return summary.conditions.evaluated_disputes_count - summary.conditions.excluded_ambiguous_count;
 }
 export function offlineBenchmark(summary: BenchmarkSummary): boolean {
-  return /offline|no-model|stub|fallback|未运行模型/i.test(summary.conditions.base_model_name);
+  return /offline|no-model|local-rules|stub|fallback|未运行模型/i.test(summary.conditions.base_model_name);
 }
 export function seconds(value: number): string {
   return value > 0 && value < 0.001 ? "＜0.001 秒" : `${value.toLocaleString("zh-CN", { maximumFractionDigits: 3 })} 秒`;

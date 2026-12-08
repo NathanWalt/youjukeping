@@ -39,7 +39,10 @@ LLM_MODEL=deepseek-flash
 | 设置 | 用途 |
 | --- | --- |
 | `ENGINE_OFFLINE=1` | 仅运行本地规则、文献种子和已有查询缓存。缺少密钥和常规 pytest 运行自动使用此模式。 |
-| `ENGINE_TIMEOUT_SECONDS` / `ENGINE_RETRIES` | 单次网络超时与模型重试次数，默认 12 秒和 1 次。 |
+| `ENGINE_TIMEOUT_SECONDS` / `ENGINE_RETRIES` | 学术检索网络超时与模型重试次数，默认 12 秒和 1 次。 |
+| `LLM_THINKING_MODE` | 显式选择 `enabled` / `disabled`；省略时沿用服务端默认。基线与 Agent 读取相同设置，本轮全量设置为 `disabled`。 |
+| `LLM_MAX_TOKENS` | 单次模型输出预算，包含思考过程与最终 JSON，默认 16384；与直接分析基线使用同一变量。 |
+| `LLM_TIMEOUT_SECONDS` | 单次模型请求超时，默认 180 秒；独立于学术检索超时。 |
 | `ENGINE_CACHE_DIR` | 公开文献的查询缓存，默认 `~/.cache/youjukeping`。每条查询使用摘要作为文件名，并原子写入公开元数据。 |
 | `S2_API_KEY` | Semantic Scholar 可选检索密钥。arXiv 使用公开 Atom API。 |
 
