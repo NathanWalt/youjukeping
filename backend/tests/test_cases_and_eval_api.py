@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from contracts.schemas import BenchmarkSummary, PresetCaseDetail, PresetCaseSummary
+from backend.app.api import cases_and_eval
 from backend.app.config import BackendConfig
 from backend.app.main import create_app
 
@@ -45,7 +47,15 @@ def test_cases_endpoints_load_golden_cases_and_exclude_eval_subset(
     assert not_found_resp.status_code == 404
 
 
-def test_eval_summary_returns_honest_placeholder_or_real_file(tmp_path: Path) -> None:
+@pytest.mark.parametrize("runner_exists", [False, True])
+def test_eval_summary_returns_honest_placeholder_or_real_file(tmp_path: Path, monkeypatch, runner_exists: bool) -> None:
+    # Isolate both repository layouts instead of assuming the frontend runner is absent.
+    fake_root = tmp_path / "repo"
+    if runner_exists:
+        runner = fake_root / "evaluation" / "run_ac_benchmark.py"
+        runner.parent.mkdir(parents=True)
+        runner.write_text("# test runner placeholder\n", encoding="utf-8")
+    monkeypatch.setattr(cases_and_eval, "ROOT", fake_root)
     eval_file = tmp_path / "benchmark_summary.json"
     cfg = BackendConfig(
         runtime_sandbox_dir=tmp_path / "runtime",
@@ -59,7 +69,7 @@ def test_eval_summary_returns_honest_placeholder_or_real_file(tmp_path: Path) ->
     placeholder = BenchmarkSummary.model_validate(placeholder_resp.json())
     assert placeholder.conditions.evaluated_papers_count == 0
     assert "尚未生成评测结果" in placeholder.limitations_note
-    assert "make eval" not in placeholder.limitations_note
+    assert ("make eval" in placeholder.limitations_note) is runner_exists
 
     sample_payload = placeholder.model_dump()
     sample_payload["conditions"]["evaluated_papers_count"] = 10

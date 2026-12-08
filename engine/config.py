@@ -19,9 +19,16 @@ class EngineConfig:
     model: str = DEEPSEEK_MODEL
     s2_api_key: str = field(default="", repr=False)
     timeout: float = 12.0
+    llm_timeout: float = 180.0
+    max_tokens: int = 16384
+    thinking_mode: str | None = None
     retries: int = 1
     cache_dir: Path = field(default_factory=lambda: Path.home() / ".cache" / "youjukeping")
     offline: bool = False
+
+    def __post_init__(self):
+        if self.thinking_mode not in {None, "enabled", "disabled"}:
+            raise ValueError("LLM_THINKING_MODE must be enabled or disabled")
 
     @property
     def online(self) -> bool:
@@ -42,6 +49,9 @@ class EngineConfig:
             else (env.get("LLM_MODEL") or DEEPSEEK_MODEL),
             s2_api_key=env.get("S2_API_KEY") or "",
             timeout=max(0.1, float(env.get("ENGINE_TIMEOUT_SECONDS") or 12)),
+            llm_timeout=max(0.1, float(env.get("LLM_TIMEOUT_SECONDS") or 180)),
+            max_tokens=max(1, int(env.get("LLM_MAX_TOKENS") or 16384)),
+            thinking_mode=env.get("LLM_THINKING_MODE") or None,
             retries=min(3, max(0, int(env.get("ENGINE_RETRIES") or 1))),
             cache_dir=Path(env.get("ENGINE_CACHE_DIR") or Path.home() / ".cache" / "youjukeping"),
             offline="PYTEST_CURRENT_TEST" in env or
