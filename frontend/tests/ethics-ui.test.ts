@@ -4,7 +4,8 @@ import { createElement, act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { JSDOM } from "jsdom";
 import EthicsGuardrailLab from "../src/components/EthicsGuardrailLab";
-import { defaultEthicsConfig } from "../src/lib/auditInput";
+import AuditInputPanel from "../src/components/AuditInputPanel";
+import { defaultEthicsConfig, draftFromCase } from "../src/lib/auditInput";
 import { demoCases, demoResults, caseSummary } from "../src/lib/mockData";
 
 function reportHtml(result = demoResults[0], config = defaultEthicsConfig()) {
@@ -125,5 +126,28 @@ test("a failed cleanup preserves current input; success clears its source sessio
   } finally {
     await act(async () => root.unmount()); dom.window.close(); globalThis.fetch = previousFetch;
     if (previousMode === undefined) delete process.env.NEXT_PUBLIC_USE_MOCK; else process.env.NEXT_PUBLIC_USE_MOCK = previousMode;
+  }
+});
+
+test("AuditInputPanel renders safe OpenReview links and rejects untrusted or non-string URLs", () => {
+  const noop = () => {};
+  const summaries = demoCases.map(caseSummary);
+  function renderInput(rawUrl: unknown) {
+    const draft = draftFromCase({ ...demoCases[0], openreview_url: rawUrl as string });
+    return renderToStaticMarkup(createElement(AuditInputPanel, {
+      draft, cases: summaries, demo: false, connected: true, loading: false, busy: false, pending: null, inputError: null,
+      onSourceChange: noop, onCaseSelect: noop, onChange: noop, onUpload: noop, onClearPaper: noop, onCancelInput: noop, onInputError: noop, onReconnect: noop,
+    }));
+  }
+  const validDoc = new JSDOM(renderInput("https://openreview.net/forum?id=stK7iOPH9Q")).window.document;
+  const link = validDoc.querySelector("a.openreview-link") as HTMLAnchorElement | null;
+  assert.ok(link);
+  assert.equal(link.href, "https://openreview.net/forum?id=stK7iOPH9Q");
+  assert.equal(link.target, "_blank");
+  assert.equal(link.rel, "noopener noreferrer");
+
+  for (const rejected of ["javascript:alert(1)", "http://openreview.net/forum?id=1", "https://evil.example/openreview.net", 12345, { url: "https://openreview.net/" }, null]) {
+    const doc = new JSDOM(renderInput(rejected)).window.document;
+    assert.equal(doc.querySelector("a.openreview-link"), null);
   }
 });

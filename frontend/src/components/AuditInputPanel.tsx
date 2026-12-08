@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Check, ChevronDown, FileSearch, FileUp, LoaderCircle, ShieldCheck, X } from "lucide-react";
+import { Check, ChevronDown, ExternalLink, FileSearch, FileUp, LoaderCircle, ShieldCheck, X } from "lucide-react";
 import type { PresetCaseSummary } from "../lib/contracts";
 import { ethicsOptions, type AuditDraft, type DraftFields, type InputSource } from "../lib/auditInput";
 
@@ -51,6 +51,7 @@ export default function AuditInputPanel(props: AuditInputPanelProps) {
         <span className="case-check">{draft.presetId === item.case_id ? <Check size={16} aria-hidden="true" /> : <FileSearch size={16} aria-hidden="true" />}</span>
         <span className="case-copy"><span className="case-title">{item.title}</span><span className="case-description">{item.brief_description}</span><span className="case-meta">{item.submission_cutoff_date} · {item.highlight_ethics_feature}</span></span><span className="scenario-tag">{labels[item.scenario_tag]}</span>
       </button>)}</div> : <div className="input-empty"><p>{connected ? "暂无预置案例，可以切换到上传 / 粘贴。" : "后端未连接，可以重新连接或选择离线演示。"}</p>{!connected && <button type="button" className="button secondary small" disabled={locked || loading} onClick={props.onReconnect}><LoaderCircle size={15} aria-hidden="true" />重新连接</button>}</div>}
+      {typeof draft.openreviewUrl === "string" && draft.openreviewUrl.startsWith("https://openreview.net/") && <p className="openreview-link-row"><a href={draft.openreviewUrl} target="_blank" rel="noopener noreferrer" className="openreview-link"><ExternalLink size={14} aria-hidden="true" />在 OpenReview 查看原始公开论文与审稿讨论</a></p>}
       {draft.edited && draft.presetId && <p className="edited-notice">案例材料已编辑，将按当前文本核查。</p>}
     </div> : <div className="upload-input">
       <div className={`upload-dropzone ${dragging ? "dragging" : ""} ${locked ? "locked" : ""}`}
