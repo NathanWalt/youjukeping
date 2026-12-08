@@ -31,6 +31,8 @@ class DisputedClaim(BaseModel):
 class Extraction(BaseModel):
     profile: StudyProfile
     claims: list[DisputedClaim]
+    search_queries: list[str] = Field(default_factory=list)
+    contrast_queries: list[str] = Field(default_factory=list)
 
 
 # Terms shared by both languages. Explicitly labelled fields also work for unseen research areas.
@@ -67,6 +69,12 @@ LABELS = {"tasks": "research task|task|研究任务|任务", "datasets": "datase
 
 SUPERIORITY = re.compile(r"outperform(s|ed)?|state[- ]of[- ]the[- ]art|surpass|superior to|"
                          r"best (?:results|performance)|全面领先|优于|超[过越]|最先进|最佳性能", re.I)
+TABLE_NOISE = re.compile(
+    r"\b(?:bold(?:ed)? and underlin(?:e|ed)|denote(?:s)? (?:the )?(?:best|second[- ]best)|"
+    r"best results? (?:from each|in each|within each|are highlighted|are shown in bold|are in bold)|"
+    r"highlighted in bold|shown in bold|dashes indicate|shaded rows)\b",
+    re.I,
+)
 MISSING = re.compile(r"omit|missing|overlook|fail(?:s|ed)? to compare|should (?:also )?compare|"
                       r"compar(?:e|ing) (?:with|against|to)|should be compared|"
                       r"lack.{0,55}(?:baseline|comparison)|comparison (?:with|to)|"
@@ -77,53 +85,282 @@ REVIEW_CONCERN = re.compile(r"\b(?:accuracy|latency|generaliz\w*|ablation|perfor
                             r"experiments?|datasets?|benchmarks?|metrics?|results?|novelty|priority|prior art)\b"
                             r"|实验|泛化|消融|评测|性能|指标|创新性|优先权", re.I)
 PRIOR_WORK = re.compile(r"\b(?:novelty|priority|prior art)\b|创新性|优先权", re.I)
-HEADING = re.compile(r"^\s*(?:#{1,6}\s+.+|(?:Section\s+)?\d+(?:\.\d+)*[ .]+[\w\u4e00-\u9fff -]{2,70}|"
-                     r"Abstract|Introduction|Experiments|Results|Conclusion|摘要|实验|结论)\s*$", re.I)
+HEADING = re.compile(r"^\s*(?:#{1,6}\s+.+|(?:Section\s+)?\d+(?:\.\d+)*[ .]+[\w\u4e00-\u9fff :/-]{2,80}|"
+                     r"Abstract|Introduction|Related Work|Method(?:s|ology)?|Experiments?|Results?|"
+                     r"Discussion|Limitations?|Conclusion(?:s)?|References|Bibliography|Appendix(?:\s+[A-Z0-9]+)?|"
+                     r"摘要|引言|相关工作|方法|实验|结果|讨论|局限性|结论|参考文献|附录)\s*$", re.I)
+REFERENCES_HEADING = re.compile(r"(?im)^\s*(?:#{1,6}\s*)?(?:References|Bibliography|参考文献)\s*$")
+APPENDIX_HEADING = re.compile(
+    r"(?im)^\s*(?:#{1,6}\s*)?(?:Appendix|Supplementary Material|A(?:\.\d+)?\s+[A-Z][\w -]{2,60}|附录)\b"
+)
+PDF_NOISE_LINE = re.compile(
+    r"^\s*(?:\[?page\s+\d+\]?|第\s*\d+\s*页|\d{3}|"
+    r"under review as a conference paper at .+|"
+    r"published as a conference paper at .+|"
+    r"preprint\.?\s*under review\.?)\s*$",
+    re.I,
+)
+STRUCTURED_LINE = re.compile(
+    r"^\s*(?:[-*+•]\s|\d+[.)]\s|"
+    r"(?:research task|task|datasets?|metrics?|protocol|core method|theory|existing baselines|"
+    r"compared baselines|baselines|研究任务|任务|数据集|指标|实验协议|训练协议|核心方法|理论依据|已比较基线|对比基线)\s*[:：])",
+    re.I,
+)
+NON_WORK_TOKENS = {
+    "Table", "Tables", "Figure", "Figures", "Fig", "Section", "Sections", "Sec",
+    "Appendix", "Eq", "Equation", "Algorithm", "Theorem", "Lemma", "Proposition",
+}
+GENERIC_SETUP_NAMES = {
+    "resnet", "resnet-18", "resnet-34", "resnet-50", "resnet-101", "resnet-152",
+    "vgg", "vgg-16", "vgg-19", "vit", "vit-b", "vit-b/16", "vit-l/14",
+    "mobilenet", "mobilenetv2", "squeezenet", "densenet", "convnext",
+    "fedavg", "fedadam", "fedprox", "fedopt", "sgd", "adam", "adamw", "lora",
+    "nerf", "clip", "imagenet", "imagenet-1k", "imagenet-v2", "imagenet-a", "imagenet-r",
+    "cifar", "cifar10", "cifar-10", "cifar100", "cifar-100", "nuplan", "coco", "longbench",
+}
+BASELINE_INVENTORY_RE = re.compile(
+    r"^\s*(?:In (?:our |the )?experiments?,?\s*)?we (?:also )?(?:compare|evaluate|test|benchmark)\b",
+    re.I,
+)
+DISPUTABLE_ASSERTION_RE = re.compile(
+    r"\b(?:exclude\w*|omit\w*|do not compare|without|cannot|fail\w*|improves?|gain[s]?|margin[s]?|"
+    r"significant\w*|transfer\w*|competitive|comparable to|superior)\b",
+    re.I,
+)
 
 
 def unique(values):
     return list(dict.fromkeys(v.strip() for v in values if v and v.strip()))
 
 
+def _looks_like_pdf(text: str) -> bool:
+    return len(text) > 2500 or bool(
+        re.search(r"(?im)^\s*(?:\[page\s+\d+\]|\d{3}|under review as a conference paper)\s*$", text)
+    )
+
+
+def _is_table_row(line: str) -> bool:
+    tokens = line.split()
+    if len(tokens) < 5:
+        return False
+    numeric = sum(1 for t in tokens if re.fullmatch(r"[-+]?\d+(?:\.\d+)?[%±*]*|--|N/A", t))
+    return numeric >= 3 and numeric / len(tokens) >= 0.35
+
+
+def clean_pdf_text(text: str) -> str:
+    if not text:
+        return ""
+    raw = text.replace("\f", "\n")
+    lines: list[str] = []
+    for raw_line in raw.splitlines():
+        if PDF_NOISE_LINE.fullmatch(raw_line):
+            continue
+        # Strip ICLR left-margin 3-digit line numbers merged onto content lines.
+        cleaned_line = re.sub(r"^[ \t]*\d{3}[ \t]+(?=[A-Za-z(\[\"“])", "", raw_line).strip()
+        lines.append(cleaned_line)
+    blocks: list[str] = []
+    buf: list[str] = []
+
+    def flush():
+        if buf:
+            joined = "\n".join(buf)
+            joined = re.sub(r"([A-Za-z])-\n([a-z])", r"\1\2", joined)
+            joined = re.sub(r"\s*\n\s*", " ", joined)
+            blocks.append(re.sub(r"[ \t]{2,}", " ", joined).strip())
+            buf.clear()
+
+    for line in lines:
+        if not line:
+            flush()
+            continue
+        if HEADING.fullmatch(line) or STRUCTURED_LINE.match(line) or _is_table_row(line):
+            flush()
+            blocks.append(line)
+            continue
+        if buf and re.search(r"[.!?。！？]$", buf[-1]) and len(buf[-1]) < 55:
+            flush()
+        buf.append(line)
+    flush()
+    return "\n\n".join(b for b in blocks if b)
+
+
+def strip_bibliography_tail(text: str) -> str:
+    if len(text) < 2000:
+        return text
+    matches = [m for m in REFERENCES_HEADING.finditer(text) if m.start() >= len(text) * 0.2]
+    if not matches:
+        return text
+    ref_start = matches[0].start()
+    tail = text[matches[0].end():]
+    app_match = APPENDIX_HEADING.search(tail)
+    if app_match:
+        return text[:ref_start] + "\n\n" + tail[app_match.start():]
+    return text[:ref_start]
+
+
+def condense_paper_for_llm(paper: str, budget: int = 48000) -> str:
+    cleaned = clean_pdf_text(paper) if _looks_like_pdf(paper) else paper
+    if len(cleaned) <= budget:
+        return cleaned
+    matches = [m for m in REFERENCES_HEADING.finditer(cleaned) if m.start() >= len(cleaned) * 0.2]
+    if matches:
+        ref_start = matches[0].start()
+        main_body = cleaned[:ref_start].strip()
+        after_refs = cleaned[matches[0].end():]
+        app_match = APPENDIX_HEADING.search(after_refs)
+        refs_only = after_refs[:app_match.start()].strip() if app_match else after_refs.strip()
+        appendix = after_refs[app_match.start():].strip() if app_match else ""
+        if len(main_body) <= budget - 6000:
+            remaining = budget - len(main_body) - 120
+            ref_budget = min(2500, len(refs_only), remaining // 2)
+            app_budget = max(0, remaining - ref_budget)
+            parts = [main_body]
+            if ref_budget > 300:
+                parts.append("References (excerpt)\n" + refs_only[:ref_budget])
+            if appendix and app_budget > 500:
+                parts.append(appendix[:app_budget])
+            return "\n\n".join(parts)
+        cleaned = main_body
+    # Proportional head (Abstract/Intro/Related Work/Method) + full tail (Experiments/Tables/Conclusion).
+    head_budget = int(budget * 0.48)
+    tail_budget = budget - head_budget - 40
+    return cleaned[:head_budget] + "\n\n[...middle section condensed...]\n\n" + cleaned[-tail_budget:]
+
+
 def profile_from_text(text: str) -> StudyProfile:
+    body = strip_bibliography_tail(clean_pdf_text(text) if _looks_like_pdf(text) else text)
     fields = {}
     for name, label in LABELS.items():
-        values = [term for term, pattern in TERMS.get(name, {}).items() if re.search(pattern, text, re.I)]
-        for match in re.finditer(rf"(?:^|[\s。;；])(?:{label})\s*[:：]\s*((?:[^\n.;。；]|\.(?=\d))+)", text, re.I):
+        values = [term for term, pattern in TERMS.get(name, {}).items() if re.search(pattern, body, re.I)]
+        for match in re.finditer(rf"(?:^|[\s。;；])(?:{label})\s*[:：]\s*((?:[^\n.;。；]|\.(?=\d))+)", body, re.I):
             values.extend(re.split(r"\s*(?:[,，、;；]|\band\b|以及)\s*", match[1], flags=re.I))
         if name == "baselines":
-            for match in re.finditer(r"(?:we compare (?:against|with)|we use as baselines?)\s+([^.;\n]+)", text, re.I):
+            for match in re.finditer(r"(?:we compare (?:against|with)|we use as baselines?)\s+([^.;\n]+)", body, re.I):
                 values.extend(re.split(r",| and ", match[1]))
         fields[name] = unique(v for v in values if len(v.strip()) <= 100)
     return StudyProfile(**fields)
 
 
+def table_blocks(paper: str) -> list[str]:
+    """Extract verbatim slices of table captions paired with their adjacent numeric rows."""
+    if not paper:
+        return []
+    blocks: list[str] = []
+    for m in re.finditer(r"(?im)^[ \t]*(?:Table|表)\s*\d+\s*[:.：]", paper):
+        pos = m.start()
+        before_start = max(0, pos - 950)
+        if before_start > 0:
+            nl = paper.find("\n", before_start)
+            if 0 <= nl < pos:
+                before_start = nl + 1
+        after_end = min(len(paper), pos + 1050)
+        if after_end < len(paper):
+            nl = paper.rfind("\n", pos, after_end)
+            if nl > pos + 120:
+                after_end = nl
+        before_chunk = paper[before_start:pos]
+        after_chunk = paper[pos:after_end]
+        nums_before = len(re.findall(r"\b\d+\.\d+\b", before_chunk))
+        nums_after = len(re.findall(r"\b\d+\.\d+\b", after_chunk))
+        if nums_after >= max(3, nums_before):
+            snippet = after_chunk.strip()
+        elif nums_before >= 3:
+            cap_end = min(len(paper), pos + 320)
+            nl = paper.rfind("\n", pos, cap_end)
+            if nl > pos + 40:
+                cap_end = nl
+            combined_start = max(before_start, cap_end - 1060)
+            if combined_start > before_start:
+                nl2 = paper.find("\n", combined_start)
+                if 0 <= nl2 < pos:
+                    combined_start = nl2 + 1
+            snippet = paper[combined_start:cap_end].strip()
+        else:
+            continue
+        if len(snippet) >= 40:
+            blocks.append(snippet[:1080].rstrip())
+    return unique(blocks)
+
+
+def normalize_surname(raw: str) -> str:
+    import unicodedata
+
+    decomposed = unicodedata.normalize("NFKD", raw.replace("\u0131", "i").replace("\u0142", "l"))
+    return re.sub(r"[^a-z]", "", decomposed.casefold())
+
+
+def bibliography_aliases(paper: str) -> dict[tuple[str, str], list[str]]:
+    """Discover method-acronym -> (first_author_surname, year) citations in the manuscript."""
+    mapping: dict[tuple[str, str], list[str]] = {}
+    if not paper:
+        return mapping
+    pattern = re.compile(
+        r"\b([A-Z][A-Za-z0-9-]{2,24})\s*\(\s*([^\W\d_][\w'`\u0131-]+)\s+et al\.?,?\s*((?:19|20)\d{2})[a-z]?\s*\)"
+    )
+    for m in pattern.finditer(paper):
+        alias, surname, year = m[1].strip(), normalize_surname(m[2]), m[3]
+        if alias.casefold() in GENERIC_SETUP_NAMES or alias in NON_WORK_TOKENS or not surname:
+            continue
+        key = (surname, year)
+        mapping.setdefault(key, [])
+        if alias not in mapping[key]:
+            mapping[key].append(alias)
+    return mapping
+
+
+def _is_generic_setup_target(term: str, quote: str) -> bool:
+    norm = term.strip().casefold()
+    if norm not in GENERIC_SETUP_NAMES:
+        return False
+    # Only keep if explicitly quoted as a work title in quotation marks.
+    return not bool(re.search(rf'["“《]{re.escape(term.strip())}["”》]', quote))
+
+
+def _is_baseline_inventory(quote: str) -> bool:
+    return (
+        bool(BASELINE_INVENTORY_RE.match(quote))
+        and not bool(SUPERIORITY.search(quote))
+        and not bool(DISPUTABLE_ASSERTION_RE.search(quote))
+    )
+
+
 def passages(text: str):
+    prepared = strip_bibliography_tail(clean_pdf_text(text)) if _looks_like_pdf(text) else text
     section = None
-    for line in text.splitlines():
+    for line in prepared.splitlines():
+        if not line.strip():
+            continue
         if HEADING.fullmatch(line):
             section = line.strip().lstrip("# ")
             continue
         for sentence in re.split(r"(?<=[!?。！？])\s*|(?<=\.)\s+(?=[A-Z\"“\u4e00-\u9fff])", line):
-            if sentence.strip():
-                yield sentence.strip(), section
+            s = sentence.strip()
+            if s:
+                yield s, section
 
 
 def requested_works(sentence: str) -> list[str]:
     titles = []
     for match in re.finditer(r'[“"《]([^”"》\n]{2,200})[”"》]', sentence):
         prefix = sentence[max(0, match.start() - 80):match.start()]
-        if re.search(r"cit(?:e|ing)|omits?|compar(?:e|ison)|such as|引用|遗漏|比较|《$", prefix, re.I) or match[0][0] == "《":
+        if re.search(r"cit(?:e|ing)|omits?|compar(?:e|ison)|such as|e\.?g\.?|引用|遗漏|比较|《$", prefix, re.I) or match[0][0] == "《":
             titles.append(match[1])
     titles.extend(m[0] for m in re.finditer(
         r"\b[A-Z][\w'-]+(?: et al\.?,?\s*\(?(?:19|20)\d{2}\)?|,\s*(?:19|20)\d{2}\b)", sentence))
     # Inline numbered bibliographies carry titles; bare [1, 2] markers do not name works.
     titles.extend(m[1].strip() for m in re.finditer(
         r"\[\d+\*?\]\s+([A-Z][^\[\]\n.]{5,180})(?=\.|\s*\[|$)", sentence) if len(m[1].split()) >= 2)
-    for m in re.finditer(r"(?i:\bcite|\bomits?|\boverlooks?|compar(?:e|ison) (?:with|to|against)|"
-                         r"such as|e\.g\.,?|引用|遗漏(?:了)?)\s+([A-Z][\w-]{1,50})\b", sentence):
-        term = m[1]
-        if any(c.isupper() or c.isdigit() or c == "-" for c in term[1:]):
+    cue_re = re.compile(
+        r"(?i:\bcit(?:e|ed|ing)|\bomits?|\bmissing|\boverlooks?|compar(?:e|ed|ing|ison) (?:with|to|against)|"
+        r"such as|e\.?g\.?,?|i\.?e\.?,?|including|namely|vs\.?|引用|遗漏(?:了)?)\s+"
+        r"([A-Z][\w-]+(?:\s+[A-Z][\w-]+){0,2})\b"
+    )
+    for m in cue_re.finditer(sentence):
+        term = m[1].strip()
+        first_word = term.split()[0]
+        if first_word in NON_WORK_TOKENS or _is_generic_setup_target(term, sentence):
+            continue
+        if " " in term or any(c.isupper() or c.isdigit() or c == "-" for c in term[1:]):
             titles.append(term)
     return unique(titles)
 
@@ -137,11 +374,25 @@ def review_units(text: str):
                 yield unit.strip()
 
 
+def _valid_local_paper_claim(quote: str) -> bool:
+    if TABLE_NOISE.search(quote):
+        return False
+    if quote[0].isascii() and quote[0].islower():
+        return False
+    min_len = 6 if re.search(r"[\u4e00-\u9fff]", quote) else 12
+    if len(quote) < min_len:
+        return False
+    # Skip background sentences purely describing a cited third-party work like "[28]".
+    if re.search(r"\[\d+\]", quote) and not re.search(r"\b(?:we|our|this (?:paper|work)|propose[ds]?)\b|本文|我们", quote, re.I):
+        return False
+    return True
+
+
 def extract_local(paper: str, review: str, focus: DisputeType) -> Extraction:
     claims = []
     if focus != "citation_dispute":
         for quote, section in passages(paper):
-            if SUPERIORITY.search(quote):
+            if SUPERIORITY.search(quote) and _valid_local_paper_claim(quote):
                 claims.append(DisputedClaim(source="paper_claim", dispute_type="missing_baseline",
                                             quote=quote, section=section))
     if focus == "comprehensive":
@@ -166,41 +417,191 @@ def extract_local(paper: str, review: str, focus: DisputeType) -> Extraction:
     return Extraction(profile=profile_from_text(paper), claims=claims)
 
 
+EXTRACT_INSTRUCTION = (
+    "Extract experimental conditions from the paper only. Quote each disputed statement exactly as a "
+    "complete verbatim sentence from the text (never extract table formatting notes such as bold/underline "
+    "legends, third-party background descriptions, or routine baseline inventory sentences like 'We compare "
+    "with four baselines...'). "
+    "In profile, extract the paper's true primary research tasks, datasets, metrics, protocols, core methods, "
+    "theories, and compared baselines using exact terms present in the paper body. "
+    "For each reviewer concern keep its rationale, qualifications and references together as one canonical "
+    "review span; include factual reports and methodological concerns even when no literature is named. "
+    "When review is empty (standalone paper audit), act as a rigorous Area Chair and extract 4 to 5 distinct, "
+    "high-scrutiny, genuinely contestable paper_claim statements covering diverse dispute angles: "
+    "(1) broad SOTA or multi-split superiority claims (especially where tables show competing baselines or "
+    "oracle/real rows outperforming on certain splits/metrics), "
+    "(2) baseline exclusion, protocol modification, or non-standard reproduction claims in Related Work or "
+    "Experiments (e.g. cited competitors omitted from main tables or reproduced without official weights), "
+    "(3) strong generalization, zero-tuning transfer, or statistical approximation claims, and "
+    "(4) exact quantitative margin claims across backbones/datasets that require table verification. "
+    "Avoid extracting multiple near-duplicate claims repeating the exact same point. "
+    "When review is non-empty and dispute_type is comprehensive, extract all substantive reviewer_claim items "
+    "plus 1 to 2 core paper_claim items. "
+    "targets are only specific identifiable publications actually requested, contrasted, or disputed in that "
+    "quote — NEVER a generic architecture/backbone (like ResNet-50, ViT), a standard textbook optimizer/algorithm "
+    "(like FedAvg, SGD, Adam), a dataset, a table number, or a method setting. "
+    "Also populate search_queries (4 to 6 precise English scholarly search queries: EVERY query MUST include "
+    "the paper's specific research task/domain alongside method family, benchmark, or specific competing baseline "
+    "titles — never emit bare acronyms alone) and contrast_queries (3 to 4 domain-qualified English queries "
+    "targeting competing baseline methods or alternative experimental protocols on the exact same task). "
+    'Respect the requested dispute_type. Example without evidence: {"profile":{},"claims":[]}.'
+)
+
+
+def _deduplicate_paper_claims(claims: list[DisputedClaim]) -> list[DisputedClaim]:
+    """Drop near-duplicate paper claims that repeat >=65% of an earlier selected claim's content tokens."""
+    kept: list[DisputedClaim] = []
+    seen_token_sets: list[set[str]] = []
+    stop = {"the", "a", "an", "of", "and", "in", "on", "to", "for", "with", "our", "we", "over", "all", "both"}
+    for c in claims:
+        toks = set(re.findall(r"[a-z0-9]+(?:\.[0-9]+)?", c.quote.casefold())) - stop
+        if toks and any(len(toks & prev) / len(toks) >= 0.65 for prev in seen_token_sets):
+            continue
+        kept.append(c)
+        if toks:
+            seen_token_sets.append(toks)
+    return kept
+
+
+def _deduplicate_reviewer_claims(claims: list[DisputedClaim]) -> list[DisputedClaim]:
+    """Merge sub-sentence reviewer claims that are already covered by an enclosing canonical review unit."""
+    from .ethics.evidence_locator import resolve_verbatim_span
+
+    reviewer = [c for c in claims if c.source == "reviewer_claim"]
+    others = [c for c in claims if c.source != "reviewer_claim"]
+    if len(reviewer) <= 1:
+        return claims
+    kept: list[DisputedClaim] = []
+    # Process longer canonical units first so shorter subclauses merge their targets into the enclosing unit.
+    ordered = sorted(enumerate(reviewer), key=lambda pair: (-len(pair[1].quote), pair[0]))
+    accepted_with_order: list[tuple[int, DisputedClaim]] = []
+    for orig_idx, cand in ordered:
+        merged_into = None
+        for idx_k, (_, existing) in enumerate(accepted_with_order):
+            if existing.dispute_type != cand.dispute_type or len(existing.quote) > 1200:
+                continue
+            if cand.quote in existing.quote or resolve_verbatim_span(cand.quote, existing.quote) is not None:
+                merged_into = idx_k
+                break
+        if merged_into is not None:
+            prev_ord, prev_claim = accepted_with_order[merged_into]
+            merged_targets = unique([*prev_claim.targets, *cand.targets])
+            accepted_with_order[merged_into] = (
+                min(prev_ord, orig_idx),
+                prev_claim.model_copy(update={"targets": merged_targets}),
+            )
+        else:
+            accepted_with_order.append((orig_idx, cand))
+    kept = [c for _, c in sorted(accepted_with_order, key=lambda pair: pair[0])]
+    return [*others, *kept]
+
+
 def extract_claims(paper: str, review: str, focus: DisputeType, client: StructuredClient) -> Completion[Extraction]:
+    from .ethics.evidence_locator import resolve_verbatim_span
+
     local = extract_local(paper, review, focus)
+    condensed_paper = condense_paper_for_llm(paper, budget=48000)
     result = client.complete(
-        "Extract experimental conditions from the paper only. Quote each disputed statement exactly. "
-        "For each reviewer concern keep its rationale, qualifications and references together. Include "
-        "factual reports and methodological concerns even when no literature is named. targets are only "
-        "specific identifiable works actually requested or disputed, never a generic comparison group, "
-        "a dataset, a table number, or a quoted method setting. "
-        'Respect the requested dispute_type. Example without evidence: {"profile":{},"claims":[]}.',
-        {"dispute_type": focus, "paper": paper[:18000], "review": review[:9000],
-         "matched_passages": [c.quote[:600] for c in local.claims[:16]]},
-        Extraction, lambda: local,
+        EXTRACT_INSTRUCTION,
+        {"dispute_type": focus, "paper": condensed_paper, "review": review[:16000],
+         "matched_passages": [c.quote[:600] for c in local.claims[:12]]},
+        Extraction,
+        lambda: local,
+        thinking="disabled",
     )
     if not result.used_model:
         return result
     profile = local.profile.model_copy(deep=True)
+    paper_folded = paper.casefold()
     for field in StudyProfile.model_fields:
-        grounded = [term for term in getattr(result.value.profile, field)
-                    if 1 < len(term) <= 100 and term.casefold() in paper.casefold()]
-        setattr(profile, field, unique([*getattr(profile, field), *grounded]))
-    claims = {}
-    for claim in [*local.claims, *result.value.claims]:
+        grounded = [
+            term.strip() for term in getattr(result.value.profile, field)
+            if 1 < len(term.strip()) <= 100
+            and (term.strip().casefold() in paper_folded or resolve_verbatim_span(term.strip(), paper) is not None)
+        ]
+        if field == "tasks" and grounded:
+            # Prefer LLM-identified primary research tasks over incidental regex matches.
+            existing = [t for t in getattr(profile, field) if t.casefold() in " ".join(grounded).casefold()]
+            setattr(profile, field, unique([*grounded, *existing]))
+        else:
+            setattr(profile, field, unique([*grounded, *getattr(profile, field)]))
+
+    def _ground_claim(claim: DisputedClaim) -> DisputedClaim | None:
         source = paper if claim.source == "paper_claim" else review
-        if focus not in ("comprehensive", claim.dispute_type) or claim.quote not in source:
-            continue
+        if not source or focus not in ("comprehensive", claim.dispute_type):
+            return None
+        if claim.source == "paper_claim" and (TABLE_NOISE.search(claim.quote) or _is_baseline_inventory(claim.quote)):
+            return None
+        if claim.quote not in source:
+            span = resolve_verbatim_span(claim.quote, source)
+            if span is None:
+                return None
+            raw_slice = source[span[0]:span[1]]
+            # Keep clean single-line prose when PDF layout broke lines; keep exact slice otherwise.
+            clean_quote = re.sub(r"\s+", " ", claim.quote).strip()
+            claim = claim.model_copy(update={"quote": clean_quote if "\n" in raw_slice else raw_slice})
         if focus != "comprehensive" and claim.source == "reviewer_claim":
             # Model-extracted subclauses may add named works, but cannot replace the user's review unit.
-            unit = next((c for c in local.claims if c.source == claim.source and claim.quote in c.quote), None)
+            unit = next(
+                (
+                    c for c in local.claims
+                    if c.source == claim.source
+                    and (claim.quote in c.quote or resolve_verbatim_span(claim.quote, c.quote) is not None)
+                ),
+                None,
+            )
             if unit is None:
-                continue
+                return None
             claim = claim.model_copy(update={"quote": unit.quote, "section": unit.section})
-        key = claim.source, claim.dispute_type, claim.quote
-        targets = [t for t in claim.targets if t.strip() and t.casefold() in claim.quote.casefold()]
+        return claim
+
+    grounded_model_claims = [g for c in result.value.claims if (g := _ground_claim(c)) is not None]
+    model_paper_claims = _deduplicate_paper_claims([c for c in grounded_model_claims if c.source == "paper_claim"])
+    paper_cap = 2 if review.strip() else 5
+    selected_paper_claims = (
+        model_paper_claims[:paper_cap]
+        if model_paper_claims
+        else [g for c in local.claims if c.source == "paper_claim" and (g := _ground_claim(c)) is not None][:paper_cap]
+    )
+    local_reviewer_claims = [c for c in local.claims if c.source == "reviewer_claim"]
+    model_reviewer_claims = [c for c in grounded_model_claims if c.source == "reviewer_claim"]
+
+    claims = {}
+    for claim in [*selected_paper_claims, *local_reviewer_claims, *model_reviewer_claims]:
+        checked = _ground_claim(claim)
+        if checked is None:
+            continue
+        key = checked.source, checked.dispute_type, checked.quote
+        inferred_targets = requested_works(checked.quote) if checked.source == "reviewer_claim" else []
+        targets = unique([
+            *(
+                t for t in checked.targets
+                if t.strip()
+                and t.casefold() in checked.quote.casefold()
+                and not _is_generic_setup_target(t, checked.quote)
+            ),
+            *(
+                t for t in inferred_targets
+                if t.casefold() in checked.quote.casefold()
+                and not _is_generic_setup_target(t, checked.quote)
+            ),
+        ])
         if key in claims:
             targets = unique([*claims[key].targets, *targets])
-        claims[key] = claim.model_copy(update={"targets": targets, "reason": claim.reason if claim.reason in claim.quote else ""})
-    return Completion(Extraction(profile=profile, claims=list(claims.values())),
-                      True, result.elapsed_ms, result.mode)
+        claims[key] = checked.model_copy(
+            update={"targets": targets, "reason": checked.reason if checked.reason in checked.quote else ""}
+        )
+    deduped_claims = _deduplicate_reviewer_claims(list(claims.values()))
+    search_q = unique(q for q in result.value.search_queries if 3 <= len(q.strip()) <= 140)[:8]
+    contrast_q = unique(q for q in result.value.contrast_queries if 3 <= len(q.strip()) <= 140)[:6]
+    return Completion(
+        Extraction(
+            profile=profile,
+            claims=deduped_claims,
+            search_queries=search_q,
+            contrast_queries=contrast_q,
+        ),
+        True,
+        result.elapsed_ms,
+        result.mode,
+    )

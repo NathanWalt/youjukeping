@@ -9,7 +9,7 @@ from dotenv import dotenv_values
 
 ROOT = Path(__file__).resolve().parents[1]
 DEEPSEEK_URL = "https://api.deepseek.com"
-DEEPSEEK_MODEL = "deepseek-flash"
+DEEPSEEK_MODEL = "deepseek-v4-pro"
 
 
 @dataclass(frozen=True)
@@ -18,9 +18,9 @@ class EngineConfig:
     base_url: str = DEEPSEEK_URL
     model: str = DEEPSEEK_MODEL
     s2_api_key: str = field(default="", repr=False)
-    timeout: float = 12.0
-    llm_timeout: float = 180.0
-    max_tokens: int = 16384
+    timeout: float = 15.0
+    llm_timeout: float = 240.0
+    max_tokens: int = 24576
     thinking_mode: str | None = None
     retries: int = 1
     cache_dir: Path = field(default_factory=lambda: Path.home() / ".cache" / "youjukeping")

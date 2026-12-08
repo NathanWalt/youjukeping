@@ -60,6 +60,11 @@ class EvidenceBook:
 
 WORK_DEMAND = re.compile(r"\b(?:omit\w*|missing|overlook\w*|lack\w*|neglect\w*|should|must|please|"
                          r"need(?:ed)?|necessary|cite|citation|fail\w* to compare)\b|遗漏|缺少|应|补引|须|未比较", re.IGNORECASE)
+UNIVERSAL_SUPERIORITY = re.compile(
+    r"\b(?:all (?:existing|prior|previous|compared)|state[- ]of[- ]the[- ]art|surpass(?:es)? (?:all|existing)|"
+    r"best (?:overall )?(?:results|performance))\b|全面领先|所有(?:现有|已有)|最先进|最佳性能",
+    re.IGNORECASE,
+)
 
 
 def stance_for(claim, comparison, included, known_baselines):
@@ -76,7 +81,10 @@ def stance_for(claim, comparison, included, known_baselines):
     if included:
         return "opposing" if demand else "neutral"
     if comparison.overall_comparability == "comparable" and known_baselines:
-        return "supporting" if demand else "opposing"
+        if demand:
+            return "supporting"
+        if UNIVERSAL_SUPERIORITY.search(claim.quote):
+            return "opposing"
     if demand and claim.targets and (comparison.overall_comparability == "incomparable"
                                     or dims["publication_window"] == "partially_comparable"):
         return "opposing"
@@ -116,15 +124,25 @@ def dimension_anchors(dimension, available, profile, evidence):
     return [i for i in available if any(t and t <= words(evidence[i].quote) for t in terms)]
 
 
-def resolve_requested_works(targets, ranked, papers):
+def resolve_requested_works(targets, ranked, papers, profile: StudyProfile | None = None):
     resolved, missing = set(), []
+    domain_terms = words(" ".join([*(profile.tasks if profile else ()), *(profile.methods if profile else ())]))
     for target in targets:
         matches = [c for c in ranked if names_work(target, papers[c.paper_id])]
         exact = [c for c in matches if title_key(target) in {
             title_key(s) for s in (papers[c.paper_id].title, c.paper_id, *papers[c.paper_id].aliases)}]
         if not exact and len(words(target)) < 3:
             # A shared acronym before a colon can name multiple unrelated papers.
-            matches = [c for c in matches if c.dimensions[1].status == "comparable"]
+            filtered = []
+            for c in matches:
+                task_status = c.dimensions[1].status
+                if task_status in {"comparable", "partially_comparable"}:
+                    filtered.append(c)
+                elif task_status != "incomparable" and domain_terms:
+                    cand_blob = papers[c.paper_id].title + " " + " ".join(x.text for x in papers[c.paper_id].passages)
+                    if domain_terms & words(cand_blob):
+                        filtered.append(c)
+            matches = filtered
         selected = exact or matches
         if len(selected) == 1 and papers[selected[0].paper_id].passages:
             resolved.add(selected[0].paper_id)
@@ -145,7 +163,7 @@ def assess_claim(index: int, claim: DisputedClaim, profile: StudyProfile, title:
                re.search(r"\b(?:models|methods|baselines|approaches|architectures|systems)$", t)
                and not re.search(rf'["“《]{re.escape(t)}["”》]|\[\d+\*?\]\s*{re.escape(t)}', claim.quote))]
     ctx = ClaimSources(targets=demands, primary=submission_evidence(claim, book.sources["target_paper", title].safe, title, book))
-    identified, ctx.unresolved_targets = resolve_requested_works(demands, ranked, papers)
+    identified, ctx.unresolved_targets = resolve_requested_works(demands, ranked, papers, profile)
     missing = bool(ctx.unresolved_targets)
     if (claim.dispute_type == "citation_dispute" and not demands) or not (
         profile.tasks or profile.datasets or profile.methods or profile.protocols
@@ -154,19 +172,33 @@ def assess_claim(index: int, claim: DisputedClaim, profile: StudyProfile, title:
     supporting, opposing, compared = [], [], []
     unjudged = set()
     examples = {}
+    paper_body_folded = book.sources["target_paper", title].safe.casefold()
     for candidate in ranked:
         paper = papers[candidate.paper_id]
         if demands and candidate.paper_id not in identified:
             continue
         candidate = candidate.model_copy(deep=True)
-        included = any(names_work(b, paper) for b in profile.baselines)
+        short_title = paper.title.split(":")[0].strip()
+        in_body = (
+            len(short_title) >= 4
+            and len(words(short_title)) <= 4
+            and re.search(r"[A-Z0-9-]{2,}", short_title) is not None
+            and short_title.casefold() in paper_body_folded
+        )
+        included = any(names_work(b, paper) for b in profile.baselines) or (
+            claim.source == "paper_claim" and in_body
+        )
         stance = stance_for(claim, candidate, included, bool(profile.baselines))
         if stance == "neutral":
             unjudged.add(candidate.paper_id)
         ids = book.literature_quotes(paper, stance)
-        if stance != "neutral" or (candidate.is_prior_to_cutoff and (
-                demands or candidate.dimensions[1].status == "comparable")):
-            for anchor_id in ids:
+        if stance != "neutral" or demands or (
+            candidate.is_prior_to_cutoff is not False
+            and candidate.dimensions[1].status != "incomparable"
+            and len(ctx.literature) < 16
+        ):
+            keep_ids = ids if (stance != "neutral" or demands) else ids[:2]
+            for anchor_id in keep_ids:
                 ctx.literature[anchor_id] = candidate
         if stance == "supporting":
             supporting.extend(ids)

@@ -22,6 +22,11 @@ SEED = Path(__file__).with_name("cache") / "literature_cache.json"
 ATOM = "{http://www.w3.org/2005/Atom}"
 ARXIV = "https://export.arxiv.org/api/query"
 S2 = "https://api.semanticscholar.org/graph/v1/paper/search"
+OPENALEX = "https://api.openalex.org/works"
+QUERY_STOPWORDS = {
+    "a", "an", "the", "of", "and", "for", "with", "in", "to", "by", "on", "et", "al",
+    "from", "using", "via", "based", "towards", "under", "alternative", "experimental", "protocol",
+}
 
 
 class Passage(BaseModel):
@@ -84,8 +89,15 @@ def relevance(query: str, paper: Literature) -> float:
     tags = " ".join(x for field in ("tasks", "methods", "datasets", "protocols")
                     for x in getattr(paper.profile, field))
     terms = words(query)
-    overlap = terms & words(f"{paper.title} {tags} {' '.join(p.text for p in paper.passages)}")
-    return len(overlap) / max(len(terms), 1)
+    if not terms:
+        return 0.0
+    title_terms = words(paper.title)
+    body_terms = title_terms | words(f"{tags} {' '.join(p.text for p in paper.passages)}")
+    overlap = terms & body_terms
+    if len(terms) >= 3 and len(overlap) < 2:
+        return 0.0
+    title_bonus = 0.1 * len(terms & title_terms)
+    return (len(overlap) / len(terms)) + title_bonus
 
 
 def from_abstract(pid, title, authors, published, url, source, abstract, count=None):
@@ -127,6 +139,97 @@ def parse_s2(data: dict) -> list[Literature]:
     return papers
 
 
+def reconstruct_openalex_abstract(inverted_index) -> str:
+    if not isinstance(inverted_index, dict) or not inverted_index:
+        return ""
+    tokens: dict[int, str] = {}
+    for token, positions in inverted_index.items():
+        if isinstance(token, str) and isinstance(positions, list):
+            for pos in positions:
+                if isinstance(pos, int) and 0 <= pos < 5000:
+                    tokens[pos] = token
+    return " ".join(tokens[i] for i in sorted(tokens))
+
+
+def _extract_arxiv_id_from_openalex(item: dict) -> str | None:
+    candidates = [str(item.get("doi") or "")]
+    ids = item.get("ids")
+    if isinstance(ids, dict):
+        candidates.extend(str(v) for v in ids.values() if v)
+    for loc in item.get("locations") or []:
+        if isinstance(loc, dict):
+            candidates.append(str(loc.get("landing_page_url") or ""))
+            candidates.append(str(loc.get("pdf_url") or ""))
+    for raw in candidates:
+        m = re.search(r"(?:10\.48550/arxiv\.|arxiv\.org/(?:abs|pdf)/)(\d{4}\.\d{4,5})", raw, re.I)
+        if m:
+            return m[1]
+    return None
+
+
+def parse_openalex(data: dict) -> list[Literature]:
+    papers = []
+    for item in data.get("results") or []:
+        if not isinstance(item, dict):
+            continue
+        oid = str(item.get("id") or "").strip()
+        title = str(item.get("display_name") or item.get("title") or "").strip()
+        if not oid or not title:
+            continue
+        aid = _extract_arxiv_id_from_openalex(item)
+        pid = f"arxiv:{aid}" if aid else f"openalex:{oid.rsplit('/', 1)[-1]}"
+        primary_url = ((item.get("primary_location") or {}).get("landing_page_url") or "").strip()
+        url = f"https://arxiv.org/abs/{aid}" if aid else (primary_url or str(item.get("doi") or oid))
+        authors = [
+            (a.get("author") or {}).get("display_name")
+            for a in (item.get("authorships") or [])
+            if isinstance(a, dict) and (a.get("author") or {}).get("display_name")
+        ]
+        abstract = reconstruct_openalex_abstract(item.get("abstract_inverted_index"))
+        papers.append(
+            from_abstract(
+                pid,
+                title,
+                authors,
+                item.get("publication_date"),
+                url,
+                "OpenAlex",
+                abstract,
+                item.get("cited_by_count"),
+            )
+        )
+    return papers
+
+
+def _arxiv_topic_clause(term: str) -> str:
+    raw_words = [
+        w for w in re.findall(r"[A-Za-z0-9]{2,}", term)
+        if w.casefold() not in QUERY_STOPWORDS
+    ]
+    if len(term.split()) <= 2 or len(raw_words) <= 2:
+        return f'all:"{term}"'
+    picked = unique(w for w in raw_words if len(w) >= 3)[:3]
+    if len(picked) <= 1:
+        return f'all:"{term}"'
+    return "(" + " AND ".join(f"all:{w}" for w in picked) + ")"
+
+
+def _merge_published_dates(prev_date: str | None, prev_source: str, new_date: str | None, new_source: str) -> str | None:
+    dates = [(d, src) for d, src in ((prev_date, prev_source), (new_date, new_source)) if d]
+    if not dates:
+        return None
+    if len(dates) == 1:
+        return dates[0][0]
+    (d1, s1), (d2, s2) = dates
+    # Prevent a non-arXiv "YYYY-01-01" year-only metadata placeholder from backdating an exact arXiv timestamp in the same year.
+    if d1[:4] == d2[:4]:
+        if s1 == "arXiv" and not d1.endswith("-01-01") and s2 != "arXiv" and d2.endswith("-01-01"):
+            return d1
+        if s2 == "arXiv" and not d2.endswith("-01-01") and s1 != "arXiv" and d1.endswith("-01-01"):
+            return d2
+    return min(d1, d2)
+
+
 def deduplicate(papers: list[Literature]) -> list[Literature]:
     merged = []
     by_id, by_title = {}, {}
@@ -136,15 +239,16 @@ def deduplicate(papers: list[Literature]) -> list[Literature]:
             previous = paper.model_copy(deep=True)
             merged.append(previous)
         else:
-            dates = [d for d in (previous.published_date, paper.published_date) if d]
-            previous.published_date = min(dates, default=None)
+            previous.published_date = _merge_published_dates(
+                previous.published_date, previous.source, paper.published_date, paper.source
+            )
             if previous.citation_count is None:
                 previous.citation_count = paper.citation_count
                 previous.citation_source = paper.citation_source
                 previous.citation_snapshot_date = paper.citation_snapshot_date
             if not previous.authors:
                 previous.authors = paper.authors
-            if not previous.passages or (paper.source == "arXiv" and previous.source == "Semantic Scholar"):
+            if not previous.passages or (paper.source == "arXiv" and previous.source in {"Semantic Scholar", "OpenAlex"}):
                 previous.passages, previous.profile = paper.passages, paper.profile
                 previous.url, previous.source = paper.url, paper.source
             previous.aliases = unique([*previous.aliases, paper.paper_id, *paper.aliases])
@@ -154,8 +258,9 @@ def deduplicate(papers: list[Literature]) -> list[Literature]:
 
 class AcademicRetriever:
     def __init__(self, config: EngineConfig, transport: httpx.BaseTransport | None = None,
-                 seed: Path = SEED):
+                 seed: Path = SEED, enable_openalex: bool | None = None):
         self.config, self.transport = config, transport
+        self.enable_openalex = (transport is None) if enable_openalex is None else enable_openalex
         self.seed = [Literature.model_validate(x) for x in json.loads(seed.read_bytes())["papers"]]
 
     def _cached_search(self, client: httpx.Client | None, source: str, terms: list[str], unavailable: set,
@@ -178,18 +283,47 @@ class AcademicRetriever:
                 if source == "arxiv-v1":
                     params = {"id_list": ",".join(terms), "max_results": len(terms)}
                 else:
-                    clauses = [f'ti:"{t}"' if named and not re.search(r"\b(?:19|20)\d{2}\b", t) else f'all:"{t}"' for t in terms]
+                    if named:
+                        clauses = []
+                        for t in terms:
+                            author_year = re.match(r"^\s*([A-Z][A-Za-z'-]+)\s+et al\.?", t)
+                            if author_year:
+                                clauses.append(f"au:{author_year[1]}")
+                            elif not re.search(r"\b(?:19|20)\d{2}\b", t):
+                                clauses.append(f'ti:"{t}"')
+                            else:
+                                clauses.append(f'all:"{t}"')
+                    else:
+                        clauses = [_arxiv_topic_clause(t) for t in terms]
                     query = " OR ".join(clauses)
                     if cutoff:
                         query = f"({query}) AND submittedDate:[199101010000 TO {cutoff.replace('-', '')}2359]"
-                    params = {"search_query": query, "max_results": 12}
+                    params = {"search_query": query, "max_results": 16 if self.enable_openalex else 12}
                 response = client.get(ARXIV, params=params)
                 response.raise_for_status()
                 papers = parse_arxiv(response.content)
+            elif provider == "openalex":
+                filters = ["has_abstract:true"]
+                if not named:
+                    filters.append("concepts.id:C41008148")
+                if cutoff and not named:
+                    filters.append(f"to_publication_date:{cutoff}")
+                params = {
+                    "search": terms[0],
+                    "per-page": 8,
+                    "filter": ",".join(filters),
+                    "select": (
+                        "id,title,display_name,publication_date,cited_by_count,doi,ids,"
+                        "primary_location,locations,authorships,abstract_inverted_index"
+                    ),
+                }
+                response = client.get(OPENALEX, params=params)
+                response.raise_for_status()
+                papers = parse_openalex(response.json())
             else:
                 headers = {"x-api-key": self.config.s2_api_key} if self.config.s2_api_key else {}
                 fields = "title,abstract,publicationDate,citationCount,authors,url,externalIds"
-                params = {"query": terms[0], "fields": fields, "limit": 5}
+                params = {"query": terms[0], "fields": fields, "limit": 8}
                 if cutoff:
                     params["publicationDateOrYear"] = ":" + cutoff
                 response = client.get(S2, params=params, headers=headers)
@@ -218,28 +352,50 @@ class AcademicRetriever:
 
     def search(self, queries: list[str], limit: int = 12, unavailable: set | None = None, *,
                cutoff: str | None = None, named_works: tuple[str, ...] = ()) -> list[Literature]:
-        terms = unique(re.sub(r'["\x00-\x1f]', " ", q).strip()[:150] for q in queries)[:6]
+        terms = unique(re.sub(r'["\x00-\x1f]', " ", q).strip()[:150] for q in queries)[:8]
         if not terms:
             return []
-        papers = list(self.seed)
         if unavailable is None:
             unavailable = set()
         named = [t for t in terms if t in named_works]
         topics = [t for t in terms if t not in named]
+        live_papers: list[Literature] = []
         session = httpx.Client(timeout=self.config.timeout, transport=self.transport) if self.config.online else nullcontext(None)
-        with session as client, ThreadPoolExecutor(max_workers=1) as pool:
+        workers = 6 if self.enable_openalex else 2
+        with session as client, ThreadPoolExecutor(max_workers=workers) as pool:
             # Exact work lookups also find post-deadline publications, which can rebut an obligation.
             # Cutoff-bounded topic search protects the limited recall budget from later neighbours.
             for group, deadline, title_search in ((named, None, True), (topics, cutoff, False)):
                 if not group:
                     continue
-                future = pool.submit(self._cached_search, client, "arxiv", group, unavailable, deadline, title_search)
+                arxiv_future = pool.submit(
+                    self._cached_search, client, "arxiv", group, unavailable, deadline, title_search
+                )
+                oa_futures = [
+                    pool.submit(self._cached_search, client, "openalex", [term], unavailable, deadline, title_search)
+                    for term in group
+                ] if self.enable_openalex else []
                 for term in group:
-                    papers.extend(self._cached_search(client, "s2", [term], unavailable, deadline, title_search))
-                papers.extend(future.result())
+                    live_papers.extend(self._cached_search(client, "s2", [term], unavailable, deadline, title_search))
+                for f in oa_futures:
+                    live_papers.extend(f.result())
+                live_papers.extend(arxiv_future.result())
+            all_live_down = (
+                not self.config.online
+                or (not live_papers and "arxiv" in unavailable and "s2" in unavailable
+                    and (not self.enable_openalex or "openalex" in unavailable))
+            )
+            if all_live_down:
+                seed_pool = list(self.seed)
+            else:
+                seed_pool = [
+                    s for s in self.seed
+                    if any(names_work(t, s) for t in (*terms, *named_works))
+                ]
+            papers = [*live_papers, *seed_pool]
             scored = []
             for p in deduplicate(papers):
-                exact = any(names_work(t, p) for t in named_works)
+                exact = any(names_work(t, p) for t in (*named_works, *named))
                 if cutoff and p.published_date and p.published_date > cutoff and not exact:
                     continue
                 score = max(relevance(q, p) for q in terms)
