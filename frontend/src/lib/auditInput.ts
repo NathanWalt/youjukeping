@@ -10,6 +10,7 @@ export interface UploadedDocument {
 export interface AuditDraft {
   source: InputSource;
   presetId: string | null;
+  openreviewUrl?: string | null;
   edited: boolean;
   paperTitle: string;
   paperText: string;
@@ -38,12 +39,13 @@ export function defaultEthicsConfig(): EthicsConfig {
 }
 
 export function emptyDraft(source: InputSource = "preset", ethics = defaultEthicsConfig()): AuditDraft {
-  return { source, presetId: null, edited: false, paperTitle: "", paperText: "", reviewText: "",
+  return { source, presetId: null, openreviewUrl: null, edited: false, paperTitle: "", paperText: "", reviewText: "",
     cutoffDate: "2024-10-01", disputeType: "comprehensive", ethicsConfig: { ...ethics }, upload: null };
 }
 
 export function draftFromCase(detail: PresetCaseDetail, ethics = defaultEthicsConfig()): AuditDraft {
   return { ...emptyDraft("preset", ethics), presetId: detail.case_id,
+    openreviewUrl: typeof detail.openreview_url === "string" ? detail.openreview_url : null,
     paperTitle: detail.title, paperText: detail.paper_excerpt, reviewText: detail.review_excerpt,
     cutoffDate: detail.submission_cutoff_date,
     disputeType: detail.scenario_tag === "citation_dispute" ? "citation_dispute" : "missing_baseline" };

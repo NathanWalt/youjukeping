@@ -11,12 +11,15 @@ test("new drafts enable all six guardrails with independent state", () => {
 });
 
 test("loaded case keeps dates and scenario but excludes reference-only data", () => {
-  const draft = draftFromCase({ ...demoCases[1], ac_reference_note: "PRIVATE_AC_REFERENCE" });
+  const draft = draftFromCase({ ...demoCases[1], openreview_url: "https://openreview.net/forum?id=stK7iOPH9Q", ac_reference_note: "PRIVATE_AC_REFERENCE" });
+  assert.equal(draft.openreviewUrl, "https://openreview.net/forum?id=stK7iOPH9Q");
   const request = buildAuditRequest(draft);
   assert.equal(request.case_id, demoCases[1].case_id);
   assert.equal(request.dispute_type, "citation_dispute");
   assert.equal(request.submission_cutoff_date, "2024-10-01");
   assert.equal(JSON.stringify(request).includes("PRIVATE_AC_REFERENCE"), false);
+  assert.equal("openreviewUrl" in request, false);
+  assert.equal("openreview_url" in request, false);
 });
 
 test("edited preset text is sent without case_id so backend cannot reload the old input", () => {
