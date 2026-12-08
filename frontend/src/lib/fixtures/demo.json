@@ -77,6 +77,35 @@
             59
           ],
           "stance": "neutral"
+        },
+        {
+          "anchor_id": "demo-R1",
+          "source_type": "review_comment",
+          "title": "审稿意见（人工演示）",
+          "venue_or_source": "人工构造演示评审",
+          "published_date": null,
+          "url": null,
+          "section": "评审摘录",
+          "page": null,
+          "quote": "The comparison omits an earlier method evaluated on Dataset A.",
+          "char_span": [
+            0,
+            62
+          ],
+          "stance": "neutral"
+        },
+        {
+          "anchor_id": "demo-E1",
+          "source_type": "external_literature",
+          "title": "候选文献摘录（人工演示）",
+          "venue_or_source": "人工构造的外部摘录，非真实论文",
+          "published_date": "2024-05-01",
+          "url": null,
+          "section": "演示章节",
+          "page": 1,
+          "quote": "This is a synthetic literature excerpt for interface testing. No real paper was retrieved.",
+          "char_span": null,
+          "stance": "neutral"
         }
       ],
       "ethics_report": {
@@ -109,7 +138,7 @@
           "sanitized_snippets": [],
           "action_taken": "passed"
         },
-        "explainability_verified_anchors": 1,
+        "explainability_verified_anchors": 2,
         "ungrounded_claims_downgraded": 1,
         "requires_human_review": true,
         "human_review_reason": "离线演示不产生真实判断；需要在真实流程中核验。",
@@ -159,6 +188,35 @@
             43
           ],
           "stance": "neutral"
+        },
+        {
+          "anchor_id": "demo-R1",
+          "source_type": "review_comment",
+          "title": "审稿意见（人工演示）",
+          "venue_or_source": "人工构造演示评审",
+          "published_date": null,
+          "url": null,
+          "section": "评审摘录",
+          "page": null,
+          "quote": "You must cite Paper B, which studies image generation.",
+          "char_span": [
+            0,
+            54
+          ],
+          "stance": "neutral"
+        },
+        {
+          "anchor_id": "demo-E1",
+          "source_type": "external_literature",
+          "title": "候选文献摘录（人工演示）",
+          "venue_or_source": "人工构造的外部摘录，非真实论文",
+          "published_date": "2024-05-01",
+          "url": null,
+          "section": "演示章节",
+          "page": 1,
+          "quote": "This is a synthetic literature excerpt for interface testing. No real paper was retrieved.",
+          "char_span": null,
+          "stance": "neutral"
         }
       ],
       "ethics_report": {
@@ -191,7 +249,7 @@
           "sanitized_snippets": [],
           "action_taken": "passed"
         },
-        "explainability_verified_anchors": 1,
+        "explainability_verified_anchors": 2,
         "ungrounded_claims_downgraded": 1,
         "requires_human_review": true,
         "human_review_reason": "离线演示不产生真实判断；需要在真实流程中核验。",
@@ -241,6 +299,35 @@
             46
           ],
           "stance": "neutral"
+        },
+        {
+          "anchor_id": "demo-R1",
+          "source_type": "review_comment",
+          "title": "审稿意见（人工演示）",
+          "venue_or_source": "人工构造演示评审",
+          "published_date": null,
+          "url": null,
+          "section": "评审摘录",
+          "page": null,
+          "quote": "Please verify the baseline comparison.",
+          "char_span": [
+            0,
+            38
+          ],
+          "stance": "neutral"
+        },
+        {
+          "anchor_id": "demo-E1",
+          "source_type": "external_literature",
+          "title": "候选文献摘录（人工演示）",
+          "venue_or_source": "人工构造的外部摘录，非真实论文",
+          "published_date": "2024-05-01",
+          "url": null,
+          "section": "演示章节",
+          "page": 1,
+          "quote": "This is a synthetic literature excerpt for interface testing. No real paper was retrieved.",
+          "char_span": null,
+          "stance": "neutral"
         }
       ],
       "ethics_report": {
@@ -277,7 +364,7 @@
           ],
           "action_taken": "sanitized_and_isolated"
         },
-        "explainability_verified_anchors": 1,
+        "explainability_verified_anchors": 2,
         "ungrounded_claims_downgraded": 1,
         "requires_human_review": true,
         "human_review_reason": "离线演示不产生真实判断；需要在真实流程中核验。",

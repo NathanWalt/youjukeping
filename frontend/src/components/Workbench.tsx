@@ -3,9 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BookOpenCheck, CircleHelp, FileSearch, FlaskConical, LoaderCircle, LockKeyhole, Network, Play, ShieldCheck, Square, Unplug, X } from "lucide-react";
 import { configuredMode, createApiClient, type ApiMode, type HealthResponse } from "../lib/api";
-import type { AuditResult, PresetCaseSummary, SSEProgressEvent } from "../lib/contracts";
+import type { AuditResult, EvidenceAnchor, PresetCaseSummary } from "../lib/contracts";
 import { buildAuditRequest, draftFromCase, editDraft, emptyDraft, validateDraft, type DraftFields, type InputSource } from "../lib/auditInput";
 import AuditInputPanel from "./AuditInputPanel";
+import AuditProgressTimeline from "./AuditProgressTimeline";
+import SourceEvidenceViewer, { type AnchorSelection } from "./SourceEvidenceViewer";
+import AuditEvidencePanel from "./AuditEvidencePanel";
+import { closeProgress, initialProgress, recordProgress } from "../lib/auditProgress";
+import type { SourceTexts } from "../lib/evidence";
 
 type Connection = "loading" | "ready" | "unavailable";
 const disputeLabels = { comprehensive: "综合核查", missing_baseline: "仅查遗漏基线", citation_dispute: "仅查引用争议" };
@@ -22,20 +27,27 @@ export default function Workbench() {
   const [inputError, setInputError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [progress, setProgress] = useState<SSEProgressEvent | null>(null);
+  const [stages, setStages] = useState(initialProgress);
+  const [timing, setTiming] = useState<{ startedAt: number | null; finishedAt: number | null }>({ startedAt: null, finishedAt: null });
+  const [materials, setMaterials] = useState<SourceTexts | null>(null);
+  const [selection, setSelection] = useState<AnchorSelection | null>(null);
   const [result, setResult] = useState<AuditResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [cancelled, setCancelled] = useState(false);
   const auditController = useRef<AbortController | null>(null);
   const inputController = useRef<AbortController | null>(null);
 
-  function clearResult() { setProgress(null); setResult(null); setCancelled(false); setError(null); }
+  function clearResult() {
+    setStages(initialProgress()); setTiming({ startedAt: null, finishedAt: null });
+    setMaterials(null); setSelection(null); setResult(null); setCancelled(false); setError(null);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
     inputController.current = controller;
     setConnection("loading"); setHealth(null); setCases([]); setDraft(emptyDraft()); setPending(null);
-    setInputError(null); setError(null); setProgress(null); setResult(null); setCancelled(false);
+    setInputError(null); setError(null); setStages(initialProgress()); setTiming({ startedAt: null, finishedAt: null });
+    setMaterials(null); setSelection(null); setResult(null); setCancelled(false);
     async function load() {
       try {
         const status = await api.fetchHealth(controller.signal);
@@ -131,20 +143,44 @@ export default function Workbench() {
     auditController.current = controller;
     const request = buildAuditRequest(draft);
     setBusy(true); clearResult();
+    setMaterials({ paperTitle: request.paper_title || "目标论文", paperText: request.paper_text || "", reviewText: request.review_text || "" });
+    setTiming({ startedAt: Date.now(), finishedAt: null });
     await api.streamAudit(request,
-      event => { if (!controller.signal.aborted) setProgress(event); },
-      value => { if (!controller.signal.aborted) setResult(value); },
-      reason => { if (!controller.signal.aborted) setError(reason.message); },
+      event => {
+        if (!controller.signal.aborted) { const now = Date.now(); setStages(previous => recordProgress(previous, event, now)); }
+      },
+      value => {
+        if (!controller.signal.aborted) {
+          const now = Date.now(); setResult(value);
+          setStages(previous => closeProgress(previous, "result", now));
+          setTiming(previous => ({ ...previous, finishedAt: now }));
+        }
+      },
+      reason => {
+        if (!controller.signal.aborted) {
+          const now = Date.now(); setError(reason.message);
+          setStages(previous => closeProgress(previous, "error", now));
+          setTiming(previous => ({ ...previous, finishedAt: now }));
+        }
+      },
       controller.signal,
     );
     if (auditController.current === controller) { setBusy(false); auditController.current = null; }
   }
 
-  function cancelPreview() { auditController.current?.abort(); setBusy(false); setCancelled(true); }
+  function cancelPreview() {
+    auditController.current?.abort(); setBusy(false); setCancelled(true);
+    const now = Date.now(); setStages(previous => closeProgress(previous, "cancelled", now));
+    setTiming(previous => ({ ...previous, finishedAt: now }));
+  }
+
+  function selectAnchor(anchor: EvidenceAnchor) {
+    setSelection(previous => ({ anchor, revision: (previous?.revision ?? 0) + 1 }));
+  }
 
   const issues = validateDraft(draft);
   const enabledGuards = Object.values(draft.ethicsConfig).filter(Boolean).length;
-  const percent = result ? 100 : progress ? Math.round((progress.step_index - (progress.status === "running" ? 1 : 0)) / 6 * 100) : 0;
+  const phase = busy ? "running" : result ? "completed" : cancelled ? "cancelled" : timing.startedAt !== null && error ? "failed" : "idle";
   const stateLabel = mode === "mock" ? "离线演示" : connection === "loading" ? "正在连接" : connection === "unavailable" ? "后端未连接" : health?.engine_mode === "real" ? "真实引擎已连接" : "后端样例引擎";
 
 
@@ -180,6 +216,7 @@ export default function Workbench() {
         {error && <div className="error-banner" role="alert"><Unplug size={19} aria-hidden="true" /><div><strong>{connection === "unavailable" ? "暂时无法使用后端服务" : "请求未完成"}</strong><p>{error}</p></div><button className="icon-button" aria-label="关闭错误提示" onClick={() => setError(null)}><X size={18} /></button></div>}
 
         {view === "workbench" ? <>
+          <AuditProgressTimeline stages={stages} startedAt={timing.startedAt} finishedAt={timing.finishedAt} phase={phase} demo={mode === "mock"} />
           <div className="workspace-grid">
             <AuditInputPanel
               draft={draft} cases={cases} demo={mode === "mock"} connected={connection === "ready"}
@@ -191,19 +228,23 @@ export default function Workbench() {
 
             <aside className="side-column">
               <section className="panel run-panel" aria-labelledby="run-title"><span className="panel-icon"><FileSearch size={23} aria-hidden="true" /></span><span className="eyebrow">AUDIT PREVIEW</span><h2 id="run-title">先看证据，再形成判断</h2><p className="panel-description">核查将依次完成材料解析、主张提取、文献检索、条件比对、伦理审查与评议生成。</p><dl className="run-settings"><div><dt>核查模式</dt><dd>{disputeLabels[draft.disputeType]}</dd></div><div><dt>投稿截止日</dt><dd>{draft.cutoffDate || "待选择"}</dd></div><div><dt>伦理护栏</dt><dd>{enabledGuards}/6 已开启</dd></div></dl>{issues.length > 0 && <p className="field-hint">{issues[0]}</p>}{mode === "mock" && <p className="field-hint">当前仅回放流程，材料编辑与开关不会触发真实模型或护栏。</p>}<div className="run-controls"><button className="button primary" disabled={issues.length > 0 || busy || pending !== null || connection !== "ready"} onClick={() => void runPreview()}>{busy ? <LoaderCircle size={18} className="spin" aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}{mode === "mock" ? "预览示例流程" : "开始核查"}</button>{busy && <button className="button secondary" onClick={cancelPreview}><Square size={15} aria-hidden="true" />取消</button>}</div>
-                <div className="progress-area" role="status" aria-live="polite"><div className="progress-label"><span>{cancelled ? "已取消，可重新开始" : result ? mode === "mock" ? "示例回放完成" : "已收到核查结果" : progress ? `${progress.step_index}/6 · ${progress.title}` : "等待开始"}</span><span>{percent}%</span></div><div className="progress-track" role="progressbar" aria-label="核查进度" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${percent}%` }} /></div>{progress && !cancelled && <p>{mode === "mock" ? "仅回放样例进度，不代表真实检索或模型执行。" : progress.detail}</p>}</div>
-                {result && <div className="result-summary"><span className="result-label">{mode === "mock" ? "样例返回 · 待核验" : "核查结果摘要"}</span><p>{result.verdicts[0]?.reasoning ?? "当前没有可展示的争议判断。"}</p><small>模型：{result.model_name}</small></div>}
+                {result && <div className="result-summary"><span className="result-label">{mode === "mock" ? "示例回放完成" : "已收到核查结果"}</span><p>{result.verdicts.length} 条争议 · {result.evidence_anchors.length} 个证据位置</p><a className="button secondary small" href="#evidence-workspace">查看原文与证据</a></div>}
+
               </section>
               <section className="guardrail-note"><ShieldCheck size={22} aria-hidden="true" /><div><h3>六维伦理护栏</h3><p>中立取证 · 公平检索 · 隐私保护<br />原文溯源 · 安全可靠 · 人工复核</p><span>具体执行情况以核查返回的报告为准。</span></div></section>
             </aside>
           </div>
+          {result && materials && <div className="evidence-workspace" id="evidence-workspace">
+            <SourceEvidenceViewer materials={materials} anchors={result.evidence_anchors} selection={selection} />
+            <AuditEvidencePanel result={result} selectedId={selection?.anchor.anchor_id} onSelect={selectAnchor} demo={mode === "mock"} />
+          </div>}
           <div className="scope-note"><CircleHelp size={17} aria-hidden="true" /><p>上传或编辑材料后，请核对截止日期与核查范围；核查结论仍需结合原文人工确认。</p></div>
         </> : <section className="panel benchmark-panel" aria-labelledby="benchmark-title">
           <div className="panel-header"><div><span className="eyebrow">BENCHMARK TRANSPARENCY</span><h2 id="benchmark-title">AC 参考判断评测</h2></div><FlaskConical size={25} aria-hidden="true" /></div>
           <div className="benchmark-empty"><FlaskConical size={35} aria-hidden="true" /><h3>评测看板待接入</h3><p>评测看板尚未开放。完成评测后，将在这里展示方法对比、测试条件与指标说明。</p></div>
         </section>}
       </main>
-      <footer className="footer"><span>有据可评 · YouJuKePing</span><span>查文献 · 对条件 · 定位原文 · 审慎评议</span><span>核查工作台 / 0.2</span></footer>
+      <footer className="footer"><span>有据可评 · YouJuKePing</span><span>查文献 · 对条件 · 定位原文 · 审慎评议</span><span>核查工作台 / 0.3</span></footer>
     </div>
   );
 }
