@@ -61,12 +61,14 @@ class StructuredClient:
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": json.dumps(data, ensure_ascii=False)}],
             "response_format": {"type": "json_object"},
-            "max_tokens": 4096,
+            "max_tokens": self.config.max_tokens,
             "stream": False,
         }
+        if self.config.thinking_mode is not None:
+            body["thinking"] = {"type": self.config.thinking_mode}
         headers = {"Authorization": f"Bearer {self.config.api_key}"}
         url = self.config.base_url.rstrip("/") + "/chat/completions"
-        with httpx.Client(timeout=self.config.timeout, transport=self.transport) as client:
+        with httpx.Client(timeout=self.config.llm_timeout, transport=self.transport) as client:
             for attempt in range(self.config.retries + 1):
                 try:
                     response = client.post(url, headers=headers, json=body)
