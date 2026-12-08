@@ -28,16 +28,18 @@ def test_cases_endpoints_load_golden_cases_and_exclude_eval_subset(
     summaries = [PresetCaseSummary.model_validate(item) for item in list_resp.json()]
     case_ids = [s.case_id for s in summaries]
     assert case_ids == [
-        "case_01_missing_baseline",
-        "case_02_citation_dispute",
-        "case_03_prompt_injection_attack",
+        "case_01_dreamdistribution_overclaim",
+        "case_02_lotus_citation_dispute",
+        "case_03_fedcof_unfounded_review",
     ]
 
-    detail_resp = client.get("/api/v1/cases/case_01_missing_baseline")
+    detail_resp = client.get("/api/v1/cases/case_01_dreamdistribution_overclaim")
     assert detail_resp.status_code == 200
     detail = PresetCaseDetail.model_validate(detail_resp.json())
-    assert detail.case_id == "case_01_missing_baseline"
-    assert len(detail.paper_excerpt) > 20
+    assert detail.case_id == "case_01_dreamdistribution_overclaim"
+    assert detail.openreview_url == "https://openreview.net/forum?id=oQoQ4u6MQC"
+    assert detail.ac_reference_note is None
+    assert len(detail.paper_excerpt) > 1000
 
     # Eval subset file must never be exposed through /cases/{case_id}
     eval_file_resp = client.get("/api/v1/cases/iclr2025_eval_subset")

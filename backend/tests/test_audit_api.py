@@ -38,10 +38,10 @@ def test_sync_audit_run_returns_validated_result(tmp_path: Path) -> None:
         audit_db_path=tmp_path / "runtime" / "audit.db",
     )
     client = TestClient(create_app(config=cfg))
-    resp = client.post("/api/v1/audit/run", json={"case_id": "case_02_citation_dispute"})
+    resp = client.post("/api/v1/audit/run", json={"case_id": "case_02_lotus_citation_dispute", "dispute_type": "citation_dispute"})
     assert resp.status_code == 200
     result = AuditResult.model_validate(resp.json())
-    assert result.case_id == "case_02_citation_dispute"
+    assert result.case_id == "case_02_lotus_citation_dispute"
     assert len(result.verdicts) >= 1
 
 
@@ -54,7 +54,7 @@ def test_sse_stream_emits_6_stages_and_final_result(tmp_path: Path) -> None:
     with client.stream(
         "POST",
         "/api/v1/audit/stream",
-        json={"case_id": "case_01_missing_baseline"},
+        json={"case_id": "case_01_dreamdistribution_overclaim"},
     ) as resp:
         assert resp.status_code == 200
         assert "text/event-stream" in resp.headers.get("content-type", "")
