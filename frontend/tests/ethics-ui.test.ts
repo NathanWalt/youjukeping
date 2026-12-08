@@ -40,6 +40,7 @@ test("a failed cleanup preserves current input; success clears its source sessio
   process.env.NEXT_PUBLIC_USE_MOCK = "false";
   let failCleanup = true;
   const deleted: string[] = [];
+  let confirmReview: (() => void) | undefined;
   globalThis.fetch = async (input, init) => {
     const path = new URL(String(input)).pathname;
     if (path.endsWith("/health")) return Response.json({ status: "ok", engine_mode: "real", version: "test" });
@@ -50,6 +51,11 @@ test("a failed cleanup preserves current input; success clears its source sessio
       assert.equal(JSON.parse(init!.body as string).session_id, "upload-session");
       const result = structuredClone(demoResults[0]); result.session_id = "audit-session";
       return new Response(`event: result\ndata: ${JSON.stringify(result)}\n\n`, { headers: { "Content-Type": "text/event-stream" } });
+    }
+    if (path.endsWith("/history")) return Response.json([]);
+    if (path.endsWith("/reviews/human-action")) {
+      await new Promise<void>(resolve => { confirmReview = resolve; });
+      return Response.json({ ...JSON.parse(init!.body as string), record_id: "real-review", created_at: "2026-12-08T01:00:00Z" });
     }
     if (path.endsWith("/purge")) {
       assert.equal(init?.method, "DELETE"); const sessionId = path.split("/").at(-2)!; deleted.push(sessionId);
@@ -82,6 +88,21 @@ test("a failed cleanup preserves current input; success clears its source sessio
     assert.match(container.textContent || "", /当前 PDF 上传回执：已确认/);
     await click(button("开始核查"));
     await waitFor(() => !!container.querySelector(".verdict-matrix-card") && !!container.querySelector('[data-session-id="audit-session"]'));
+    await waitFor(() => !(container.querySelector(".human-review-gate fieldset") as HTMLFieldSetElement).disabled);
+    const reviewNote = container.querySelector(".human-review-gate textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value")!.set!.call(reviewNote, "Checked original protocol");
+      reviewNote.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    });
+    await click(button("核验无误，采纳建议"));
+    assert.ok(confirmReview);
+    assert.equal(button("开始核查").disabled, true);
+    assert.equal(button("离线演示预览").disabled, true);
+    assert.equal(button("AC 评测与透明度").disabled, true);
+    assert.equal((container.querySelector('[data-session-id="upload-session"] button') as HTMLButtonElement).disabled, true);
+    await act(async () => { confirmReview!(); });
+    await waitFor(() => !!container.querySelector(".review-success"));
+    assert.equal(button("开始核查").disabled, false);
     await click(container.querySelector('[data-session-id="upload-session"] button')!);
     await waitFor(() => !!container.querySelector(".purge-notice.error"));
     assert.equal((container.querySelector("#paper-text") as HTMLTextAreaElement).value, "Original uploaded material");

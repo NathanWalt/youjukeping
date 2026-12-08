@@ -340,3 +340,30 @@ h3 { font-size: 16px; font-weight: 600; }
 .purge-notice p { font-size: 14px; margin-top: 3px; overflow-wrap: anywhere; }
 .purge-notice.error { background: #fff4f1; border-color: #edc1b7; color: #a13f30; }
 @media (max-width: 760px) { .guardrail-grid { grid-template-columns: 1fr; } .ethics-lab { padding: 20px; } .cleanup-heading { flex-direction: column; gap: 8px; } .session-row { align-items: flex-start; flex-wrap: wrap; } .session-row .button { margin-left: auto; } }
+
+/* Human verification and persisted action receipts. */
+.human-review-gate { margin-top: 24px; padding: 20px; border: 1px solid #d2dfdc; border-radius: 9px; background: #f6faf9; overflow-wrap: anywhere; }
+.human-review-gate[data-required=true] { border-color: #e5c785; background: #fffbf0; }
+.review-heading, .review-history-heading { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.review-heading h3 { font-size: 17px; }
+.review-status, .claim-review-status { font-size: 13px; color: #765b21; }
+.review-status { border: 1px solid #dcc693; padding: 4px 8px; border-radius: 6px; }
+.review-status[data-status=approved] { background: #eaf6ee; color: #246d51; border-color: #bdd9c6; }
+.claim-review-status { margin-top: 10px; }
+.review-reason { font-size: 14px; margin: 12px 0; white-space: pre-wrap; }
+.human-review-gate fieldset { border: 0; padding: 0; min-width: 0; display: grid; gap: 9px; margin-top: 18px; }
+.human-review-gate label { font-size: 14px; margin-top: 5px; }
+.human-review-gate select, .human-review-gate textarea, .human-review-gate input { width: 100%; min-width: 0; border: 1px solid #cbd5d1; border-radius: 6px; padding: 9px 10px; background: white; font: inherit; font-size: 14px; }
+.human-review-gate textarea { resize: vertical; }
+.human-review-gate fieldset:disabled { opacity: .65; }
+.human-review-gate .button { justify-self: start; white-space: normal; margin-top: 7px; }
+.review-error, .review-success { font-size: 14px; margin-top: 12px; padding: 10px; border-radius: 5px; }
+.review-error { background: #fff0ed; color: #a13f30; }
+.review-success { background: #eaf6ee; color: #246d51; }
+.review-history-heading { margin: 22px 0 10px; font-size: 14px; }
+.human-review-gate summary { cursor: pointer; font-size: 14px; }
+.review-history { margin: 14px 0; padding-left: 22px; border-left: 2px solid #d5dfda; list-style: decimal; }
+.review-history li { margin: 14px 0; padding-left: 4px; font-size: 14px; }
+.review-history time, .review-history span, .review-history small { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
+.review-history p { white-space: pre-wrap; margin: 7px 0; }
+.review-history a { color: #0f766e; text-decoration: underline; }

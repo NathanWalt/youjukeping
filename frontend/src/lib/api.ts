@@ -1,8 +1,9 @@
 import type {
-  AuditRequest, AuditResult, PresetCaseDetail, PresetCaseSummary, SessionPurgeResponse, SSEProgressEvent,
+  AuditRequest, AuditResult, HumanReviewActionRequest, HumanReviewRecord, PresetCaseDetail, PresetCaseSummary, SessionPurgeResponse, SSEProgressEvent,
 } from "./contracts";
 import { caseSummary, createDemoResult, demoCases } from "./mockData";
 import { validatePdf } from "./auditInput";
+import { validateReviewHistory, validateReviewReceipt, validateReviewRequest } from "./humanReview";
 import { consumeAuditStream } from "./sse";
 
 export type ApiMode = "real" | "mock";
@@ -38,6 +39,8 @@ export function createApiClient(options: ClientOptions = {}) {
   const baseUrl = (options.baseUrl ?? configuredBaseUrl).replace(/\/+$/, "");
   const transport = options.fetchImpl ?? fetch;
   const demoSessions = new Set<string>();
+  const audits = new Map<string, AuditResult>();
+  const reviews = new Map<string, HumanReviewRecord[]>();
   const purgedDemoSessions = new Set<string>();
 
   async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSignal, timeoutMs = options.requestTimeoutMs ?? 6000): Promise<T> {
@@ -94,6 +97,9 @@ export function createApiClient(options: ClientOptions = {}) {
       if (mode === "mock") {
         if (!demoSessions.has(sessionId) && !purgedDemoSessions.has(sessionId)) throw new ApiError("未找到该本地演示会话。", 404);
         demoSessions.delete(sessionId); purgedDemoSessions.add(sessionId);
+        for (const [auditId, audit] of audits) {
+          if (audit.session_id === sessionId) { audits.delete(auditId); reviews.delete(auditId); }
+        }
         return { session_id: sessionId, purged_files_count: 0, purged_at: new Date().toISOString(), message: "已清除本页演示会话；没有上传或物理删除真实文件。" };
       }
       const result = await request<SessionPurgeResponse>(`/sessions/${encodeURIComponent(sessionId)}/purge`, { method: "DELETE" }, signal);
@@ -102,6 +108,31 @@ export function createApiClient(options: ClientOptions = {}) {
         throw new ApiError("后端没有返回有效且匹配的清理回执，本页材料保留，请核验后重试。");
       }
       return result;
+    },
+    async submitHumanReview(payload: HumanReviewActionRequest, signal?: AbortSignal): Promise<HumanReviewRecord> {
+      signal?.throwIfAborted();
+      validateReviewRequest(payload);
+      if (mode === "mock") {
+        const audit = audits.get(payload.audit_id);
+        if (!audit) throw new ApiError("未找到该演示核查记录。", 404);
+        if (payload.claim_id && !audit.verdicts.some(item => item.claim_id === payload.claim_id)) throw new ApiError("未找到该争议。", 404);
+        const record: HumanReviewRecord = { ...payload, record_id: `demo-review-${crypto.randomUUID()}`, created_at: new Date().toISOString() };
+        reviews.set(payload.audit_id, [...(reviews.get(payload.audit_id) ?? []), record]);
+        return structuredClone(record);
+      }
+      const record = await request<HumanReviewRecord>("/reviews/human-action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }, signal);
+      validateReviewReceipt(record, payload);
+      return record;
+    },
+    async fetchReviewHistory(auditId: string, signal?: AbortSignal): Promise<HumanReviewRecord[]> {
+      signal?.throwIfAborted();
+      if (mode === "mock") {
+        if (!audits.has(auditId)) throw new ApiError("未找到该演示核查记录。", 404);
+        return structuredClone(reviews.get(auditId) ?? []);
+      }
+      const history = await request<HumanReviewRecord[]>(`/reviews/${encodeURIComponent(auditId)}/history`, {}, signal);
+      validateReviewHistory(history, auditId);
+      return history;
     },
     async streamAudit(
       payload: AuditRequest,
@@ -129,6 +160,7 @@ export function createApiClient(options: ClientOptions = {}) {
           result.session_id = `demo-session-${crypto.randomUUID()}`;
           result.created_at = new Date().toISOString();
           demoSessions.add(result.session_id);
+          audits.set(result.audit_id, structuredClone(result));
           onResult(structuredClone(result));
           return;
         }
