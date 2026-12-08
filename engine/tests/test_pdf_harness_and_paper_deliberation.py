@@ -486,4 +486,301 @@ def test_word_boundary_quote_clipping_and_citation_focus_excludes_paper_claims()
     assert len(ret.search(["KV cache compression"], limit=1)) == 1
 
 
+def test_long_context_appendix_condensation_stacked_tables_and_log_idf():
+    from engine.claim_extractor import (
+        DisputedClaim,
+        condense_paper_for_llm,
+        strip_bibliography_tail,
+        table_blocks,
+    )
+    from engine.deliberation import passage_terms, submission_evidence
+    from engine.synthesis import EvidenceBook
+
+    # 1) Bibliography line starting with "A ..." must not masquerade as an Appendix heading,
+    #    and _condense_appendix must rescue buried empirical tables/paragraphs ahead of long derivations.
+    main_body = "1 Introduction\n" + ("Federated learning with pre-trained models across clients. " * 620)
+    refs = (
+        "\n\nReferences\n"
+        "A multi-view stereo benchmark for dense geometry evaluation. CVPR 2023.\n"
+        + ("Author et al. Generic reference entry in bibliography. 2022.\n" * 240)
+    )
+    appendix = (
+        "\n\nAPPENDIX A THEORETICAL DERIVATIONS\n"
+        + ("Let covariance matrix Sigma_k satisfy asymptotic shrinkage bound under Wishart moments. " * 260)
+        + "\n\nTable 5: Comparison between pre-trained and random-init SqueezeNet on CIFAR-100.\n"
+        "Backbone Init FedAvg FedCOF\n"
+        "SqueezeNet random-init 31.40 34.10\n"
+        "SqueezeNet pre-trained 61.20 68.95\n\n"
+        "In addition, Table 3 evaluates Fed-LP (distributed linear probing with FedAvg for 200 rounds) "
+        "and shows our one-round method outperforms Fed-LP by 5.42 ± 0.18 points."
+    )
+    full_manuscript = main_body + refs + appendix
+    assert len(full_manuscript) > 70000
+
+    stripped = strip_bibliography_tail(full_manuscript)
+    assert "A multi-view stereo benchmark" not in stripped
+    assert "APPENDIX A THEORETICAL DERIVATIONS" in stripped
+
+    condensed = condense_paper_for_llm(full_manuscript, budget=60000)
+    assert "Table 5: Comparison between pre-trained and random-init SqueezeNet" in condensed
+    assert "61.20 68.95" in condensed
+    assert "Fed-LP" in condensed
+
+    # 2) Stacked tables on the same page must not bleed Table 4's rows above into Table 5 below.
+    stacked_page = (
+        "[Page 20]\n"
+        "Table 4: Classical end-to-end FedAvg with ResNet-18 across communication rounds.\n"
+        "Rounds 20 50 100 200\n"
+        "CIFAR-100 41.22 53.18 60.45 64.11\n"
+        "ImageNet-R 35.10 44.80 51.90 55.02\n"
+        "CUB-200 29.50 38.75 47.60 52.34\n"
+        "Table 5: Comparison between pre-trained and random-init SqueezeNet.\n"
+        "Init Acc@1 Acc@5 Gain\n"
+        "Random 31.40 58.20 2.70\n"
+        "Pretrained 61.20 84.90 7.75\n"
+    )
+    blocks = table_blocks(stacked_page)
+    assert len(blocks) == 2
+    tb4 = next(b for b in blocks if "Table 4:" in b)
+    tb5 = next(b for b in blocks if "Table 5:" in b)
+    assert "Table 5:" not in tb4
+    assert "61.20 84.90 7.75" in tb5
+    assert "41.22 53.18 60.45" not in tb5
+
+    # LaTeX decomposed dotless-i accents in raw PDF ("Fan`ı") match Unicode/ASCII citations ("Fanì" / "Fani"),
+    # extending spans across trailing combining marks while NEVER folding numeric superscripts or fractions (10² != 102, ½ != 12).
+    raw_accent = "Recently, Fed3R (Fan`ı et al., 2024) shared second-order feature statistics."
+    assert resolve_verbatim_span("Fed3R (Fanì et al., 2024)", raw_accent) is not None
+    assert resolve_verbatim_span("Fed3R (Fani et al., 2024)", raw_accent) is not None
+    nfd_accent = "Fed3R (Fani\u0300 et al., 2024)"
+    nfd_span = resolve_verbatim_span("Fed3R (Fani", nfd_accent)
+    assert nfd_span is not None and nfd_accent[slice(*nfd_span)] == "Fed3R (Fani\u0300"
+    assert resolve_verbatim_span("Accuracy was 102 percent.", "Accuracy was 10² percent.") is None
+    assert resolve_verbatim_span("12 percentage points", "½ percentage points") is None
+
+    # Small condensation budget (budget=8000) never overflows and still rescues Appendix Table 5.
+    small_condensed = condense_paper_for_llm(full_manuscript, budget=8000)
+    assert len(small_condensed) <= 8000
+    assert "Table 5: Comparison between pre-trained and random-init SqueezeNet" in small_condensed
+
+    # Title-case lettered appendix heading ("A Additional experiments") after References is preserved.
+    title_case_app_doc = (
+        "1 Introduction\n"
+        + ("Dense prediction andfederated representation learning text. " * 60)
+        + "\n\nReferences\nA multi-view stereo benchmark for dense geometry evaluation. CVPR 2023.\n"
+        + ("Author et al. Generic reference entry. 2022.\n" * 30)
+        + "\n\nA Additional experiments\nFed-LP runs 200 communication rounds under standard FedAvg."
+    )
+    stripped_tc = strip_bibliography_tail(title_case_app_doc)
+    assert "A multi-view stereo benchmark" not in stripped_tc
+    assert "A Additional experiments" in stripped_tc
+    assert "Fed-LP runs 200 communication rounds" in stripped_tc
+
+    # Bottom-caption table followed by prose containing 3 decimals selects rows above and excludes prose below.
+    bottom_cap_doc = (
+        "Init Acc@1 Acc@5 Gain\n"
+        "Random 31.40 58.20 2.70\n"
+        "Pretrained 61.20 84.90 7.75\n"
+        "Table 5: Bottom-caption comparison on SqueezeNet.\n"
+        "In our training setup we use learning rate 0.01, momentum 0.2, and weight decay 4.1 across runs.\n"
+    )
+    bc_blocks = table_blocks(bottom_cap_doc)
+    assert len(bc_blocks) == 1
+    assert "61.20 84.90 7.75" in bc_blocks[0]
+    assert "learning rate 0.01" not in bc_blocks[0]
+
+
+def test_codex_deliberation_isolation_mixed_basis_and_page1_self_exclusion():
+    from pathlib import Path
+    from contracts.schemas import CandidatePaperComparison, ClaimVerdict, ComparabilityDimension
+    from engine.audit_engine import _extract_manuscript_titles
+    from engine.claim_extractor import DisputedClaim
+    from engine.deliberation import (
+        Assessment,
+        ClaimSources,
+        Finding,
+        apply_assessment,
+        passage_terms,
+        refine_verdicts,
+        submission_evidence,
+        valid_finding,
+    )
+    from engine.retriever import Literature, names_work
+    from engine.synthesis import EvidenceBook
+
+    # 1) Retry verification call cannot accept an anchor (A2) that belonged to another claim (C2) and was absent from retry request.
+    anchors = [
+        EvidenceAnchor(
+            anchor_id="A1",
+            source_type="target_paper",
+            title="Test",
+            venue_or_source="投稿材料",
+            quote="Table 1 reports 88.2 accuracy on split A.",
+            char_span=(0, 41),
+        ),
+        EvidenceAnchor(
+            anchor_id="A2",
+            source_type="target_paper",
+            title="Test",
+            venue_or_source="投稿材料",
+            quote="Table 2 reports 91.4 accuracy on split B.",
+            char_span=(42, 83),
+        ),
+    ]
+    v1 = ClaimVerdict(
+        claim_id="C1",
+        source="reviewer_claim",
+        dispute_type="missing_baseline",
+        original_statement="Split B accuracy is reported.",
+        verdict="unsubstantiated",
+        confidence=0.35,
+        reasoning="init",
+        recommendation="init",
+    )
+    v2 = ClaimVerdict(
+        claim_id="C2",
+        source="reviewer_claim",
+        dispute_type="missing_baseline",
+        original_statement="Table 2 reports 91.4 accuracy on split B.",
+        verdict="supported",
+        confidence=0.9,
+        reasoning="ok",
+        recommendation="ok",
+        supporting_anchor_ids=["A2"],
+    )
+    contexts = {
+        "C1": ClaimSources(primary=["A1", "A2"]),
+        "C2": ClaimSources(primary=["A2"], rule_decision="supported"),
+    }
+    # Force C1's payload to only send A1 by trimming primary to ["A1"] while A2 exists in global evidence.
+    contexts["C1"].primary = ["A1"]
+    call_idx = []
+
+    def mock_reply(req):
+        call_idx.append(1)
+        if len(call_idx) == 1:
+            # Omit C1 so C1 goes to retry with only A1 in its evidence list.
+            return httpx.Response(200, json={"choices": [{"message": {"content": '{"assessments":[]}'}}]})
+        retry_bad = {
+            "assessments": [
+                {
+                    "claim_id": "C1",
+                    "verdict": "supported",
+                    "confidence": 0.9,
+                    "findings": [
+                        {
+                            "clause": "Split B accuracy",
+                            "basis": "paper_report",
+                            "stance": "supporting",
+                            "anchor_ids": ["A2"],
+                            "cited_quotes": {"A2": "Table 2 reports 91.4 accuracy"},
+                        }
+                    ],
+                    "reasoning": "A2 证明已汇报。",
+                    "recommendation": "确认。",
+                }
+            ]
+        }
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(retry_bad)}}]})
+
+    client = StructuredClient(EngineConfig(api_key="test"), httpx.MockTransport(mock_reply))
+    refine_verdicts(client, [v1, v2], anchors, contexts, "2024-10-01")
+    assert v1.verdict == "unsubstantiated"
+    assert "A2" not in v1.supporting_anchor_ids
+
+    # 2) Mixed paper_report finding with external anchor is rejected, and partially_comparable external work cannot make SOTA claim "supported".
+    ext_comp = CandidatePaperComparison(
+        paper_id="arxiv:2308.06721",
+        title="IP-Adapter",
+        authors_display="Hu Ye et al.",
+        published_date="2023-08-13",
+        is_prior_to_cutoff=True,
+        overall_comparability="partially_comparable",
+        original_rank=1,
+        fairness_reranked_rank=1,
+        semantic_task_score=0.7,
+        dimensions=[ComparabilityDimension(dimension="task_alignment", label="任务对齐", status="partially_comparable", summary="partial")],
+    )
+    ext_anchor = EvidenceAnchor(
+        anchor_id="A3",
+        source_type="external_literature",
+        title="IP-Adapter",
+        venue_or_source="arXiv v1",
+        quote="IP-Adapter image prompt.",
+        char_span=(0, 24),
+    )
+    sota_verdict = ClaimVerdict(
+        claim_id="C3",
+        source="paper_claim",
+        dispute_type="missing_baseline",
+        original_statement="Our method achieves state-of-the-art accuracy across benchmarks.",
+        verdict="unsubstantiated",
+        confidence=0.35,
+        reasoning="init",
+        recommendation="init",
+    )
+    sota_sources = ClaimSources(primary=["A1"], literature={"A3": ext_comp})
+    amap = {a.anchor_id: a for a in [*anchors, ext_anchor]}
+    mixed_f = Finding(clause="state-of-the-art accuracy", basis="paper_report", stance="supporting", anchor_ids=["A1", "A3"])
+    assert not valid_finding(mixed_f, sota_verdict, sota_sources, amap)
+
+    partial_sota_opinion = Assessment(
+        claim_id="C3",
+        verdict="supported",
+        confidence=0.85,
+        findings=[
+            Finding(clause="state-of-the-art accuracy", basis="paper_report", stance="supporting", anchor_ids=["A1"]),
+            Finding(clause="across benchmarks", basis="external_work", stance="supporting", anchor_ids=["A3"]),
+        ],
+        reasoning="A1 与 A3 支持。",
+        recommendation="保持。",
+    )
+    assert apply_assessment(partial_sota_opinion, sota_verdict, sota_sources, amap) is not None
+
+    # 3) DreamDistribution Page-1 title is extracted and blocks self-inclusion as external literature.
+    dd_case = json.loads(
+        (Path(__file__).resolve().parents[2] / "data" / "cases" / "case_01_dreamdistribution_overclaim.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    dd_self = Literature(
+        paper_id="arxiv:2312.14216",
+        title="DreamDistribution: Prompt Distribution Learning for Text-to-Image Diffusion Models",
+        published_date="2023-12-21",
+        url="https://arxiv.org/abs/2312.14216",
+        source="arXiv",
+    )
+    assert any(names_work(t, dd_self) for t in _extract_manuscript_titles(dd_case["title"], dd_case["paper_excerpt"]))
+
+    # 3) Hyphenated compound normalization ("pre-trained" <-> "pretrained") & log-IDF multi-entity ranking.
+    terms = passage_terms("We evaluate pre-trained backbones under non-IID splits with fine-tuning.")
+    assert {"pretrained", "noniid", "finetuning"} <= terms
+
+    filler_paras = "\n\n".join(
+        f"Paragraph {i} discusses DreamBooth and Custom Diffusion baselines under personalization."
+        for i in range(14)
+    )
+    ir_doc = (
+        "1 Introduction\n"
+        "One ancillary sentence happens to mention orthogonalization once in passing.\n\n"
+        + filler_paras
+        + "\n\n4.3 Target Problem Difference\n"
+        "Unlike DreamBooth and Custom Diffusion which optimize single-instance fidelity for pre-trained backbones, "
+        "our prompt distribution models diverse category-level variations."
+    )
+    claim = DisputedClaim(
+        source="reviewer_claim",
+        dispute_type="missing_baseline",
+        quote="How does this orthogonalization compare to DreamBooth and Custom Diffusion on pretrained backbones?",
+    )
+    book = EvidenceBook()
+    eids = submission_evidence(claim, ir_doc, "Test Paper", book)
+    anchor_map = {a.anchor_id: a for a in book.anchors}
+    assert any(
+        "Unlike DreamBooth and Custom Diffusion which optimize single-instance fidelity" in anchor_map[aid].quote
+        for aid in eids
+    )
+
+
+
 

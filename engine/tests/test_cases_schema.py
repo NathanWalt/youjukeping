@@ -20,6 +20,7 @@ def test_golden_cases_match_contract():
         assert c.openreview_url and c.openreview_url.startswith("https://openreview.net/forum?id=")
         assert c.ac_reference_note is None
         assert "[Official Review" not in c.review_excerpt
+        assert len(c.paper_excerpt) >= 50000 and "[Page 1]" in c.paper_excerpt and "[Page 17]" in c.paper_excerpt
 
 
 def test_10_papers_30_traceable_disputes_and_reproduction(tmp_path):

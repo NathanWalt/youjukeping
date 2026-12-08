@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 import re
+import unicodedata
 
 from contracts.schemas import ClaimVerdict, EvidenceAnchor
 from engine.claim_extractor import HEADING
@@ -40,6 +41,12 @@ def _ascii_alnum(ch: str) -> bool:
     return ch.isascii() and ch.isalnum()
 
 
+def _extend_combining(text: str, end: int) -> int:
+    while end < len(text) and unicodedata.combining(text[end]):
+        end += 1
+    return end
+
+
 def _has_clean_boundaries(text: str, start: int, end: int, skip: bytes | None = None) -> bool:
     if start < end:
         if _ascii_alnum(text[start]) and start > 0 and not (skip and skip[start - 1]) and _ascii_alnum(text[start - 1]):
@@ -71,9 +78,18 @@ def _build_stream(text: str, mask_pdf_noise: bool = True) -> tuple[str, tuple[in
         if skip[idx]:
             continue
         if _is_word_char(ch):
-            for folded in ch.casefold():
-                chars.append(folded)
-                indices.append(idx)
+            if ch.isalpha() and not ("\u4e00" <= ch <= "\u9fff"):
+                norm_ch = unicodedata.normalize("NFD", ch.replace("\u0131", "i").replace("\u0142", "l"))
+                for c in norm_ch:
+                    if unicodedata.combining(c) or not _is_word_char(c):
+                        continue
+                    for folded in c.casefold():
+                        chars.append(folded)
+                        indices.append(idx)
+            else:
+                for folded in ch.casefold():
+                    chars.append(folded)
+                    indices.append(idx)
         elif ch in {"+", *_UNICODE_MINUS}:
             # Preserve numeric polarity when immediately preceding a digit.
             nxt = idx + 1
@@ -107,7 +123,7 @@ def resolve_verbatim_span(
         start = safe_text.find(cleaned, pos)
         if start < 0:
             break
-        end = start + len(cleaned)
+        end = _extend_combining(safe_text, start + len(cleaned))
         if _has_clean_boundaries(safe_text, start, end):
             return start, end
         pos = start + 1
@@ -115,7 +131,8 @@ def resolve_verbatim_span(
     if parts:
         pattern = r"\s+".join(re.escape(word) for word in parts)
         for match in re.finditer(pattern, safe_text):
-            s_idx, e_idx = match.span()
+            s_idx, raw_end = match.span()
+            e_idx = _extend_combining(safe_text, raw_end)
             if _has_clean_boundaries(safe_text, s_idx, e_idx):
                 return s_idx, e_idx
     quote_stream, _, _ = _build_stream(cleaned, mask_pdf_noise=False)
@@ -134,14 +151,15 @@ def resolve_verbatim_span(
             return None
         s_idx = stream_indices[pos]
         last_tok = stream_indices[pos + len(quote_stream) - 1]
-        e_idx = last_tok + 1
+        e_idx = _extend_combining(safe_text, last_tok + 1)
         if _has_clean_boundaries(safe_text, s_idx, e_idx, skip) and (e_idx - s_idx) <= len(cleaned) * 3 + 360:
             if cleaned[0] in "\"'“‘《([{" and s_idx > 0 and safe_text[s_idx - 1] == cleaned[0]:
                 s_idx -= 1
             tail = cleaned[-3:]
+            base_end = e_idx
             while (
                 e_idx < len(safe_text)
-                and (e_idx - last_tok) <= 3
+                and (e_idx - base_end) <= 2
                 and safe_text[e_idx] in ".!?;:,)\"'”’》]}"
                 and safe_text[e_idx] in tail
             ):

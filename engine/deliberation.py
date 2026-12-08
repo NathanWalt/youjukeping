@@ -1,5 +1,6 @@
 """Judge one dispute against located passages, with separate evidence rules for paper and literature."""
 
+import math
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -62,8 +63,20 @@ class ClaimSources:
         return self.rule_decision == verdict.verdict and bool(ids)
 
 
+_QUERY_STOPWORDS = {
+    "is", "are", "was", "were", "be", "been", "do", "does", "did", "not",
+    "this", "that", "these", "those", "it", "its", "as", "at", "from", "or",
+    "so", "may", "can", "will", "would", "should", "have", "has", "had",
+    "we", "our", "they", "their", "using", "use", "used", "such", "like",
+    "also", "only", "more", "however", "earlier", "section", "work", "paper",
+}
+
+
 def passage_terms(text):
-    return words(text) | set(re.findall(r"(?=([\u4e00-\u9fff]{2}))", text))
+    folded = text.casefold()
+    hyphen_joined = {m[1] + m[2] for m in re.finditer(r"\b([a-z]{2,})-([a-z0-9]{2,})\b", folded)}
+    base = (words(text) | hyphen_joined) - _QUERY_STOPWORDS
+    return (base or words(text)) | set(re.findall(r"(?=([\u4e00-\u9fff]{2}))", text))
 
 
 def _is_self_quote(claim_quote: str, candidate_text: str) -> bool:
@@ -79,22 +92,8 @@ def submission_evidence(claim, paper, title, book):
     is_paper = claim.source == "paper_claim"
     query = passage_terms(claim.quote)
 
-    # First select up to 4 verbatim table blocks (caption + headers + numeric rows) relevant to the claim.
-    selected_tables: list[str] = []
-    tables = [tb for tb in table_blocks(paper) if not (is_paper and _is_self_quote(claim.quote, tb))]
-    if tables:
-        table_scores = []
-        for idx, tb in enumerate(tables):
-            overlap = len(passage_terms(tb) & query)
-            bonus = 2.0 if re.search(r"\b(?:table|表)\s*[12]\b", tb, re.I) else 0.5
-            table_scores.append((-(overlap + bonus), idx, tb))
-        selected_tables = [
-            tb for neg_score, _, tb in sorted(table_scores)[:4]
-            if -neg_score >= 1.5
-        ]
-
     raw_items = []
-    seen_texts = set(selected_tables)
+    seen_texts = set()
     for text, section in passages(paper):
         if len(text) < (16 if is_paper else 8) or text in seen_texts:
             continue
@@ -102,29 +101,53 @@ def submission_evidence(claim, paper, title, book):
             continue
         if is_paper and _is_self_quote(claim.quote, text):
             continue
-        if any(text in tb for tb in selected_tables):
-            continue
         seen_texts.add(text)
         raw_items.append((text, section or ""))
-    prose_cap = (12 - len(selected_tables)) if is_paper else max(8, 12 - len(selected_tables))
-    if len(raw_items) > prose_cap:
-        common = [passage_terms(text) & query for text, _ in raw_items]
-        frequency = {term: sum(term in terms for terms in common) for term in query}
+
+    tables = [tb for tb in table_blocks(paper) if not (is_paper and _is_self_quote(claim.quote, tb))]
+    all_term_sets = [passage_terms(text) & query for text, _ in raw_items] + [passage_terms(tb) & query for tb in tables]
+    total_docs = max(1, len(all_term_sets))
+    frequency = {term: sum(term in ts for ts in all_term_sets) for term in query}
+
+    # Select up to 4 verbatim table blocks scored by log-IDF term overlap across the full paper.
+    selected_tables: list[str] = []
+    if tables:
+        table_scores = []
+        for idx, tb in enumerate(tables):
+            matched = passage_terms(tb) & query
+            idf_overlap = sum(math.log(1.0 + total_docs / (1.0 + frequency.get(t, total_docs))) for t in matched)
+            bonus = (1.5 if re.search(r"\b(?:table|表)\s*[12]\b", tb, re.I) else 0.5) if is_paper else 0.4
+            score = idf_overlap + bonus if matched else (bonus if is_paper and len(tables) <= 2 else 0.0)
+            table_scores.append((-score, idx, tb))
+        selected_tables = [
+            tb for neg_score, _, tb in sorted(table_scores)[:6]
+            if -neg_score >= 1.4
+        ]
+
+    norm_tables = [" ".join(tb.split()) for tb in selected_tables]
+    filtered_raw = [(text, sec) for text, sec in raw_items if not any(" ".join(text.split()) in ntb for ntb in norm_tables)]
+    prose_cap = max(7, 12 - len(selected_tables)) if is_paper else max(8, 12 - len(selected_tables))
+    if len(filtered_raw) > prose_cap:
+        common = [passage_terms(text) & query for text, _ in filtered_raw]
         scores = []
-        for (text, sec), terms in zip(raw_items, common):
-            idf_score = sum(1 / frequency[t] for t in terms if frequency.get(t))
+        for (text, sec), terms in zip(filtered_raw, common):
+            idf_score = sum(math.log(1.0 + total_docs / (1.0 + frequency[t])) for t in terms if frequency.get(t))
             if idf_score > 0:
                 if EMPIRICAL_CUE.search(text):
                     idf_score += 1.2 if is_paper else 0.6
-                if re.search(r"experiment|result|ablation|related|limitation|discussion|实验|结果|消融|局限", sec, re.I):
-                    idf_score += 0.8 if is_paper else 0.4
+                if re.search(r"experiment|result|ablation|related|limitation|discussion|appendix|实验|结果|消融|局限|附录", sec, re.I):
+                    idf_score += 0.8 if is_paper else 0.5
             scores.append(idf_score)
-        best = sorted(range(len(raw_items)), key=lambda i: -scores[i])[:prose_cap]
-        prose_texts = [raw_items[i][0] for i in sorted(best) if scores[i] > 0]
+        best = sorted(range(len(filtered_raw)), key=lambda i: -scores[i])[:prose_cap]
+        prose_texts = [filtered_raw[i][0] for i in sorted(best) if scores[i] > 0]
     else:
-        prose_texts = [text for text, _ in raw_items]
+        prose_texts = [text for text, _ in filtered_raw]
     combined = [*selected_tables, *prose_texts]
-    return [book.input_quote("target_paper", title, text[:1100].rstrip()) for text in combined]
+    clipped_items = [
+        text.rstrip() if len(text) <= 2120 else (text[:2120].rsplit(" ", 1)[0].rstrip() or text[:2120])
+        for text in combined
+    ]
+    return [book.input_quote("target_paper", title, text) for text in clipped_items]
 
 
 def reported_result(claim, ctx, anchors):
@@ -220,7 +243,9 @@ material parts can be substantiated from the supplied record. In the latter case
 return findings=[], use low confidence, and specify the missing material. A missing source is not
 counterevidence. Never invent opposition or award partial support for a shared topic.
 Give a finding for each resolved aspect, with an exact clause from the claim and only the independent
-anchor IDs that establish that aspect. Assign opposite evidence its own stance. Explain in Chinese
+anchor IDs that establish that aspect. CRITICAL: Each entry in claims has its own isolated evidence
+array; for a given claim_id, ONLY cite anchor_ids present inside THAT claim_id's own evidence array
+(never borrow an anchor_id from another claim's evidence array). Assign opposite evidence its own stance. Explain in Chinese
 with concrete analytical detail what each cited passage establishes (naming specific baselines, metrics,
 splits, protocol differences, and anchor IDs like A2). Keep translations and paraphrases in plain prose;
 do NOT wrap Chinese paraphrases or English phrases in double quotes unless copying a verbatim substring.
@@ -232,8 +257,9 @@ def _contains_span(needle: str, haystack: str) -> bool:
     return needle in haystack or resolve_verbatim_span(needle, haystack) is not None
 
 
-def valid_finding(finding, verdict, sources, anchors):
-    if not _contains_span(finding.clause, verdict.original_statement) or not set(finding.anchor_ids) <= anchors.keys():
+def valid_finding(finding, verdict, sources, anchors, sent_ids: set[str] | None = None):
+    allowed_pool = anchors.keys() if sent_ids is None else (anchors.keys() & sent_ids)
+    if not _contains_span(finding.clause, verdict.original_statement) or not set(finding.anchor_ids) <= allowed_pool:
         return False
     primary = [i for i in finding.anchor_ids if i in sources.primary]
     public = [sources.literature[i] for i in finding.anchor_ids if i in sources.literature]
@@ -283,13 +309,13 @@ def shared_phrase(text):
                     for t in tokens if t not in ignore)
 
 
-def retain_checked_part(opinion, verdict, sources, anchors):
+def retain_checked_part(opinion, verdict, sources, anchors, sent_ids: set[str] | None = None):
     """Keep a literally corroborated subclaim; discard the rejected model explanation in full."""
     if opinion.verdict not in {"supported", "partially_supported"} or sources.has_binding_rule(verdict):
         return
     retained = []
     for f in opinion.findings:
-        if f.stance != "supporting" or not valid_finding(f, verdict, sources, anchors):
+        if f.stance != "supporting" or not valid_finding(f, verdict, sources, anchors, sent_ids=sent_ids):
             continue
         phrase = shared_phrase(f.clause)
         if (f.clause == verdict.original_statement or re.match(r"\s*\[\d", f.clause)
@@ -313,14 +339,14 @@ def retain_checked_part(opinion, verdict, sources, anchors):
         verdict.recommendation = "请逐项核对所列摘录，并补充其余比较或优先权主张所需的原始材料。"
 
 
-def apply_assessment(opinion, verdict, sources, anchors):
-    if any(not valid_finding(f, verdict, sources, anchors) for f in opinion.findings):
+def apply_assessment(opinion, verdict, sources, anchors, sent_ids: set[str] | None = None):
+    if any(not valid_finding(f, verdict, sources, anchors, sent_ids=sent_ids) for f in opinion.findings):
         return "提议使用的子句、引文来源或证据方向未通过核验。"
     supporting = unique(i for f in opinion.findings if f.stance == "supporting" for i in f.anchor_ids)
     opposing = unique(i for f in opinion.findings if f.stance == "opposing" for i in f.anchor_ids)
     label = opinion.verdict
     if label == "unsubstantiated" and not opinion.findings and opinion.evidence_gap:
-        if sources.has_binding_rule(verdict) or verdict.supporting_anchor_ids:
+        if sources.has_binding_rule(verdict) or (sources.targets and verdict.supporting_anchor_ids):
             return "已有独立证据支持至少一部分主张，须核对其适用范围。"
         gap, action = GAP_ADVICE[opinion.evidence_gap]
         works = "待核文献包括" + "、".join(sources.unresolved_targets) + "。" if sources.unresolved_targets else ""
@@ -347,10 +373,21 @@ def apply_assessment(opinion, verdict, sources, anchors):
         if label not in allowed:
             return "提议与已核验的文献条件冲突。"
     else:
-        external = [sources.literature[i] for i in supporting if i in sources.literature]
+        ext_supporting_ids = unique(
+            i
+            for f in opinion.findings
+            if f.stance == "supporting" and f.basis == "external_work"
+            for i in f.anchor_ids
+            if i in sources.literature
+        )
+        external = [sources.literature[i] for i in ext_supporting_ids]
         if verdict.source == "paper_claim":
-            if label == "supported" and UNIVERSAL_PAPER_CLAIM.search(verdict.original_statement) and not external:
-                return "针对全领域最先进（SOTA）、全面领先或首创的广泛主张，仅凭论文内部汇报最多只能确立已测基线范围内的部分支持（partially_supported），不能在缺乏外部文献核验时直接判定为全面支持。"
+            if (
+                label == "supported"
+                and UNIVERSAL_PAPER_CLAIM.search(verdict.original_statement)
+                and not any(p.is_prior_to_cutoff and p.overall_comparability == "comparable" for p in external)
+            ):
+                return "针对全领域最先进（SOTA）、全面领先或首创的广泛主张，仅凭论文内部汇报或部分可比外部文献最多只能确立部分支持（partially_supported），不能直接判定为全面支持。"
             if label == "supported" and opposing:
                 return "已检出反向局限或例外证据，应判定为 partially_supported 或 unsubstantiated，而非全面支持。"
         else:
@@ -368,6 +405,8 @@ def apply_assessment(opinion, verdict, sources, anchors):
     # Verbatim source quotations and evidence IDs must exist. Chinese paraphrases of an English
     # passage are explanations; typographical quotation marks alone do not make them source quotes.
     allowed_ids = (set(sources.primary) | sources.literature.keys()) & anchors.keys()
+    if sent_ids is not None:
+        allowed_ids &= sent_ids
     grounded_text = [verdict.original_statement, *(anchors[i].quote for i in allowed_ids)]
     explanation = opinion.reasoning + " " + opinion.recommendation
     if not set(re.findall(r"(?<![A-Za-z0-9])A\d+(?![A-Za-z0-9])", explanation)) <= allowed_ids:
@@ -402,15 +441,19 @@ def refine_verdicts(client, verdicts, anchors, contexts, cutoff):
     for v in verdicts:
         ctx = contexts[v.claim_id]
         lit_ids = [i for i in ctx.literature if i in evidence]
-        prim_ids = [i for i in ctx.primary if i in evidence]
-        ids = unique([*lit_ids[:8], *prim_ids[:12]])
+        prim_ids = [
+            i for i in ctx.primary
+            if i in evidence
+            and not (v.source == "paper_claim" and _is_self_quote(v.original_statement, evidence[i].quote))
+        ]
+        ids = unique([*lit_ids[:8], *prim_ids[:15]])
         if not ids:
             continue
         candidates = {ctx.literature[i].paper_id: ctx.literature[i] for i in ids if i in ctx.literature}
         compact_ev = []
-        for i in ids[:20]:
+        for i in ids[:23]:
             dumped = evidence[i].model_dump(include={"anchor_id", "quote", "title", "source_type", "published_date"})
-            dumped["quote"] = dumped["quote"][:950]
+            dumped["quote"] = dumped["quote"][:2400]
             compact_ev.append(dumped)
         payload.append({"claim_id": v.claim_id, "claim": v.original_statement, "speaker": v.source, "type": v.dispute_type,
             "unresolved_named_works": ctx.unresolved_targets,
@@ -441,7 +484,8 @@ def refine_verdicts(client, verdicts, anchors, contexts, cutoff):
             if not ctx.has_binding_rule(item):
                 recheck[item.claim_id] = (None, {**inputs[item.claim_id], "verification_issue": "同一主张收到了重复判断，请给出一个结论。"})
             continue
-        rejected = apply_assessment(opinion, item, ctx, evidence)
+        sent_first = {e["anchor_id"] for e in inputs[item.claim_id]["evidence"]}
+        rejected = apply_assessment(opinion, item, ctx, evidence, sent_ids=sent_first)
         if rejected and not ctx.has_binding_rule(item):
             recheck[item.claim_id] = (opinion.verdict, {**inputs[item.claim_id], "verification_issue": rejected})
     if result.used_model:
@@ -473,7 +517,9 @@ resolve any material facet, select unsubstantiated, supply the specific evidence
     for opinion in checked.value.assessments:
         previous = recheck.pop(opinion.claim_id, None)
         if previous and counts[opinion.claim_id] == 1:
+            _, prev_entry = previous
+            sent_retry = {e["anchor_id"] for e in prev_entry["evidence"]}
             item, ctx = by_id[opinion.claim_id], contexts[opinion.claim_id]
-            if apply_assessment(opinion, item, ctx, evidence):
-                retain_checked_part(opinion, item, ctx, evidence)
+            if apply_assessment(opinion, item, ctx, evidence, sent_ids=sent_retry):
+                retain_checked_part(opinion, item, ctx, evidence, sent_ids=sent_retry)
     return [result, checked]

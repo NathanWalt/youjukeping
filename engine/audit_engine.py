@@ -100,6 +100,41 @@ class Profiles(BaseModel):
     papers: list[CandidateProfile]
 
 
+def _extract_manuscript_titles(title: str, paper_text: str) -> list[str]:
+    titles = [title] if title else []
+    if not paper_text:
+        return titles
+    head_lines: list[str] = []
+    for raw in paper_text[:1200].splitlines():
+        s = raw.strip()
+        if not s:
+            if head_lines:
+                break
+            continue
+        if re.fullmatch(r"\[?page\s+\d+\]?|第\s*\d+\s*页|\d{3}", s, re.I) or re.match(
+            r"^(?:under review|published as a conference paper|preprint\.?\s*under review|anonymous authors)",
+            s,
+            re.I,
+        ):
+            continue
+        if re.match(r"^(?:abstract|摘要|1[.\s]+introduction|figure\s+1|fig\.?\s+1)\b", s, re.I):
+            break
+        if "@" in s or "[已脱敏" in s or re.search(r"[∗†‡✱§]|\b(?:university|institute|research|laboratory|department)\b", s, re.I):
+            break
+        if re.search(r"[A-Za-z]\d(?:\s|,|$)", s):
+            break
+        head_lines.append(s)
+        if len(head_lines) >= 3:
+            break
+    if head_lines:
+        titles.append(head_lines[0])
+        if len(head_lines) >= 2:
+            titles.append(" ".join(head_lines[:2]))
+        if len(head_lines) >= 3:
+            titles.append(" ".join(head_lines[:3]))
+    return unique(t for t in titles if len(t.strip()) >= 8)
+
+
 def _attach_manuscript_aliases(paper_text: str, papers: list) -> None:
     alias_map = bibliography_aliases(paper_text)
     if not alias_map:
@@ -350,7 +385,8 @@ class EvidenceAuditEngine(EvidenceEngineProtocol):
                 unavailable = set()
                 found = (self.retriever.search(primary, unavailable=unavailable, cutoff=cutoff, named_works=named)
                          + self.retriever.search(secondary, unavailable=unavailable, cutoff=cutoff, named_works=named))
-                papers = [p for p in deduplicate(found) if not names_work(title, p)]
+                self_titles = _extract_manuscript_titles(title, paper)
+                papers = [p for p in deduplicate(found) if not any(names_work(st, p) for st in self_titles)]
                 _attach_manuscript_aliases(paper, papers)
                 papers = safe_literature(papers, ethics, privacy, alert, cutoff)
             by_id = {p.paper_id: p for p in papers}

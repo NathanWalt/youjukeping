@@ -97,11 +97,27 @@ REVIEW_CONCERN = re.compile(r"\b(?:accuracy|latency|generaliz\w*|ablation|perfor
 PRIOR_WORK = re.compile(r"\b(?:novelty|priority|prior art)\b|创新性|优先权", re.I)
 HEADING = re.compile(r"^\s*(?:#{1,6}\s+.+|(?:Section\s+)?\d+(?:\.\d+)*[ .]+[\w\u4e00-\u9fff :/-]{2,80}|"
                      r"Abstract|Introduction|Related Work|Method(?:s|ology)?|Experiments?|Results?|"
-                     r"Discussion|Limitations?|Conclusion(?:s)?|References|Bibliography|Appendix(?:\s+[A-Z0-9]+)?|"
-                     r"摘要|引言|相关工作|方法|实验|结果|讨论|局限性|结论|参考文献|附录)\s*$", re.I)
+                     r"Discussion|Limitations?|Conclusion(?:s)?|References|Bibliography|"
+                     r"(?:Appendix|Supplementary(?:\s+Material)?)(?:\s+[A-Z0-9.:-]+(?:\s+[\w\u4e00-\u9fff :/,()-]{2,80})?)?|"
+                     r"摘要|引言|相关工作|方法|实验|结果|讨论|局限性|结论|参考文献|附录[^\n]{0,60})\s*$", re.I)
+TABLE_CAPTION_LINE = re.compile(r"^\s*(?:Table|Figure|Fig\.?|表|图)\s*\d+\s*[:.：]", re.I)
 REFERENCES_HEADING = re.compile(r"(?im)^\s*(?:#{1,6}\s*)?(?:References|Bibliography|参考文献)\s*$")
+_NON_APPENDIX_NOUNS = (
+    r"Survey|Benchmark|Dataset|Study|Review|Framework|Method|Model|Approach|System|"
+    r"Theory|Note|Tutorial|Guide|Comparison|New|Novel|Simple|Fast|Unified|General|Deep|Learning|Neural"
+)
 APPENDIX_HEADING = re.compile(
-    r"(?im)^\s*(?:#{1,6}\s*)?(?:Appendix|Supplementary Material|A(?:\.\d+)?\s+[A-Z][\w -]{2,60}|附录)\b"
+    rf"(?m)^\s*(?:#{{1,6}}\s*)?(?:(?i:(?:Appendix|Supplementary(?:\s+Material)?)\b[^\n]{{0,80}})|"
+    rf"[A-Z]\.\d+(?:[ \t]+|[ \t]*\r?\n[ \t]*)[A-Z][^\n.;]{{2,72}}|"
+    rf"[A-Z](?:\.\d+)?(?:[ \t]+|[ \t]*\r?\n[ \t]*)[A-Z]{{2,}}[A-Z0-9 ,:/()-]{{2,70}}|"
+    rf"[A-Z]\.?[ \t]+(?!(?:[A-Z]\.|et\s+al\b|(?:{_NON_APPENDIX_NOUNS})\b))"
+    rf"[A-Z][a-z]+(?:[ \t]+[A-Za-z0-9:/()-]+){{0,8}}|"
+    rf"附录[^\n]{{0,60}})\s*$"
+)
+EMPIRICAL_APPENDIX_RE = re.compile(
+    r"\b(?:table\s+\d+|ablation|baseline[s]?|fedavg|fed-lp|linear\s+probing|experiment\w*|"
+    r"compar(?:e[ds]?|ison)|outperform\w*|limitation[s]?|\d+\.\d+\s*±\s*\d+\.\d+)\b|实验|表\s*\d+|消融|基线",
+    re.I,
 )
 PDF_NOISE_LINE = re.compile(
     r"^\s*(?:\[?page\s+\d+\]?|第\s*\d+\s*页|\d{3}|"
@@ -183,7 +199,13 @@ def clean_pdf_text(text: str) -> str:
         if not line:
             flush()
             continue
-        if HEADING.fullmatch(line) or STRUCTURED_LINE.match(line) or _is_table_row(line):
+        if (
+            HEADING.fullmatch(line)
+            or APPENDIX_HEADING.fullmatch(line)
+            or TABLE_CAPTION_LINE.match(line)
+            or STRUCTURED_LINE.match(line)
+            or _is_table_row(line)
+        ):
             flush()
             blocks.append(line)
             continue
@@ -208,10 +230,42 @@ def strip_bibliography_tail(text: str) -> str:
     return text[:ref_start]
 
 
-def condense_paper_for_llm(paper: str, budget: int = 48000) -> str:
+def _condense_appendix(appendix: str, budget: int) -> str:
+    if not appendix or budget <= 20:
+        return ""
+    if len(appendix) <= budget:
+        return appendix
+    # Always prioritize appendix experimental tables and empirical comparison paragraphs over long derivations.
+    priority_chunks: list[str] = []
+    used = 0
+    for tb in table_blocks(appendix):
+        if used + len(tb) + 4 <= int(budget * 0.78):
+            priority_chunks.append(tb)
+            used += len(tb) + 2
+    for para in re.split(r"\n{2,}", appendix):
+        p = para.strip()
+        if len(p) < 50 or any(p in tb or tb in p for tb in priority_chunks):
+            continue
+        if EMPIRICAL_APPENDIX_RE.search(p):
+            if used + len(p) + 4 <= budget - 400:
+                priority_chunks.append(p)
+                used += len(p) + 2
+    remaining = budget - used - 40
+    if remaining > 400:
+        lead = appendix[:remaining].rsplit("\n", 1)[0].strip()
+        if lead and not any(lead in c for c in priority_chunks):
+            priority_chunks.insert(0, lead)
+    return "\n\n".join(priority_chunks)[:budget]
+
+
+def condense_paper_for_llm(paper: str, budget: int = 60000) -> str:
+    if budget <= 0:
+        return ""
     cleaned = clean_pdf_text(paper) if _looks_like_pdf(paper) else paper
     if len(cleaned) <= budget:
         return cleaned
+    if budget < 600:
+        return cleaned[:budget]
     matches = [m for m in REFERENCES_HEADING.finditer(cleaned) if m.start() >= len(cleaned) * 0.2]
     if matches:
         ref_start = matches[0].start()
@@ -220,21 +274,35 @@ def condense_paper_for_llm(paper: str, budget: int = 48000) -> str:
         app_match = APPENDIX_HEADING.search(after_refs)
         refs_only = after_refs[:app_match.start()].strip() if app_match else after_refs.strip()
         appendix = after_refs[app_match.start():].strip() if app_match else ""
-        if len(main_body) <= budget - 6000:
-            remaining = budget - len(main_body) - 120
-            ref_budget = min(2500, len(refs_only), remaining // 2)
-            app_budget = max(0, remaining - ref_budget)
-            parts = [main_body]
-            if ref_budget > 300:
-                parts.append("References (excerpt)\n" + refs_only[:ref_budget])
-            if appendix and app_budget > 500:
-                parts.append(appendix[:app_budget])
-            return "\n\n".join(parts)
-        cleaned = main_body
+        overhead = 120
+        reserve_app = min(len(appendix), int(budget * 0.28)) if appendix else 0
+        reserve_ref = min(len(refs_only), min(2200, int(budget * 0.08))) if refs_only else 0
+        main_budget = max(240, budget - reserve_app - reserve_ref - overhead)
+        if len(main_body) > main_budget:
+            marker = "\n\n[...middle section condensed...]\n\n"
+            avail = max(80, main_budget - len(marker))
+            head_b = int(avail * 0.48)
+            tail_b = max(40, avail - head_b)
+            main_part = main_body[:head_b] + marker + main_body[-tail_b:]
+        else:
+            main_part = main_body
+            if appendix:
+                reserve_app = min(len(appendix), max(0, budget - len(main_part) - reserve_ref - overhead))
+        parts = [main_part]
+        if reserve_ref > 160:
+            parts.append("References (excerpt)\n" + refs_only[:reserve_ref])
+        if appendix and reserve_app > 20:
+            app_digest = _condense_appendix(appendix, reserve_app)
+            if app_digest:
+                parts.append("Appendix (empirical & key excerpts)\n" + app_digest)
+        joined = "\n\n".join(parts)
+        return joined if len(joined) <= budget else joined[:budget]
     # Proportional head (Abstract/Intro/Related Work/Method) + full tail (Experiments/Tables/Conclusion).
-    head_budget = int(budget * 0.48)
-    tail_budget = budget - head_budget - 40
-    return cleaned[:head_budget] + "\n\n[...middle section condensed...]\n\n" + cleaned[-tail_budget:]
+    marker = "\n\n[...middle section condensed...]\n\n"
+    avail = max(80, budget - len(marker))
+    head_budget = int(avail * 0.48)
+    tail_budget = max(40, avail - head_budget)
+    return (cleaned[:head_budget] + marker + cleaned[-tail_budget:])[:budget]
 
 
 def profile_from_text(text: str) -> StudyProfile:
@@ -255,44 +323,144 @@ def profile_from_text(text: str) -> StudyProfile:
     return StudyProfile(**fields)
 
 
+_TABULAR_CELL_RE = re.compile(
+    r"^(?:[-+]?\d+(?:\.\d+)?(?:[±%kKmM*/]+[-+]?\d*(?:\.\d+)?)*|--|—|N/A|[×✓✔✗])$"
+)
+_PAGE_MARKER_LINE = re.compile(r"(?im)^[ \t]*(?:\[?page\s+\d+\]?|第\s*\d+\s*页)[ \t]*$")
+_FLOAT_CAPTION_RE = re.compile(r"(?im)^[ \t]*(?:Table|Figure|Fig\.?|表|图)\s*\d+\s*[:.：]")
+
+
+def _is_tabular_data_line(line: str) -> bool:
+    s = line.strip()
+    if not s or PDF_NOISE_LINE.fullmatch(s):
+        return False
+    if len(s) <= 32 and _TABULAR_CELL_RE.fullmatch(s):
+        return True
+    if _is_table_row(s):
+        return True
+    if len(s) <= 140:
+        nums = re.findall(r"[-+]?\d+(?:\.\d+)?", s)
+        alpha_words = re.findall(r"[A-Za-z]{3,}", s)
+        if len(nums) >= 2 and len(alpha_words) <= 6 and not s.endswith((".", "?", "!")):
+            return True
+    return False
+
+
+def _is_prose_paragraph_line(line: str) -> bool:
+    s = line.strip()
+    if len(s) < 44:
+        return False
+    if _is_tabular_data_line(s) or TABLE_CAPTION_LINE.match(s):
+        return False
+    nums = re.findall(r"[-+]?\d+(?:\.\d+)?", s)
+    words_alpha = re.findall(r"[A-Za-z]{3,}", s)
+    max_nums = 2 if len(s) >= 68 else (1 if len(s) >= 56 else 0)
+    return len(words_alpha) >= 6 and len(nums) <= max_nums
+
+
 def table_blocks(paper: str) -> list[str]:
-    """Extract verbatim slices of table captions paired with their adjacent numeric rows."""
+    """Extract verbatim slices of table captions paired with their contiguous tabular rows."""
     if not paper:
         return []
     blocks: list[str] = []
+    consumed_until = 0
     for m in re.finditer(r"(?im)^[ \t]*(?:Table|表)\s*\d+\s*[:.：]", paper):
         pos = m.start()
-        before_start = max(0, pos - 950)
-        if before_start > 0:
+        before_start = max(consumed_until, pos - 1500)
+        if before_start > consumed_until:
             nl = paper.find("\n", before_start)
             if 0 <= nl < pos:
                 before_start = nl + 1
-        after_end = min(len(paper), pos + 1050)
-        if after_end < len(paper):
-            nl = paper.rfind("\n", pos, after_end)
-            if nl > pos + 120:
-                after_end = nl
-        before_chunk = paper[before_start:pos]
-        after_chunk = paper[pos:after_end]
-        nums_before = len(re.findall(r"\b\d+\.\d+\b", before_chunk))
-        nums_after = len(re.findall(r"\b\d+\.\d+\b", after_chunk))
-        if nums_after >= max(3, nums_before):
-            snippet = after_chunk.strip()
-        elif nums_before >= 3:
-            cap_end = min(len(paper), pos + 320)
-            nl = paper.rfind("\n", pos, cap_end)
-            if nl > pos + 40:
-                cap_end = nl
-            combined_start = max(before_start, cap_end - 1060)
-            if combined_start > before_start:
-                nl2 = paper.find("\n", combined_start)
-                if 0 <= nl2 < pos:
-                    combined_start = nl2 + 1
-            snippet = paper[combined_start:cap_end].strip()
+        for boundary_re in (_PAGE_MARKER_LINE, _FLOAT_CAPTION_RE):
+            prev_matches = list(boundary_re.finditer(paper[before_start:pos]))
+            if prev_matches:
+                end_off = before_start + prev_matches[-1].end()
+                nl = paper.find("\n", end_off)
+                before_start = (nl + 1) if 0 <= nl < pos else end_off
+
+        after_end = min(len(paper), pos + 2150)
+        for boundary_re in (_FLOAT_CAPTION_RE, _PAGE_MARKER_LINE):
+            nxt = boundary_re.search(paper[m.end():after_end])
+            if nxt:
+                after_end = m.end() + nxt.start()
+
+        # Scan backward from pos for contiguous tabular rows above a bottom caption.
+        before_lines = paper[before_start:pos].splitlines(keepends=True)
+        rows_before = 0
+        keep_before_chars = 0
+        for line in reversed(before_lines):
+            s = line.strip()
+            if _is_tabular_data_line(s):
+                rows_before += 1
+                keep_before_chars += len(line)
+            elif _is_prose_paragraph_line(s):
+                if rows_before >= 2:
+                    break
+                rows_before = 0
+                keep_before_chars = 0
+                break
+            else:
+                keep_before_chars += len(line)
+        trimmed_before_start = max(before_start, pos - keep_before_chars)
+
+        # Consume the caption lines starting at pos before inspecting rows after the caption.
+        after_lines = paper[pos:after_end].splitlines(keepends=True)
+        cap_offset = 0
+        for idx, line in enumerate(after_lines):
+            s = line.strip()
+            if idx > 0:
+                if not s or _is_tabular_data_line(s) or cap_offset + len(line) > 920:
+                    break
+                prev_s = after_lines[idx - 1].strip()
+                is_footnote = bool(re.match(r"^[‡⋆§∗†*#]", s))
+                if prev_s.endswith((".", "。", "!", "?")) and not is_footnote:
+                    if len(s) < 42:
+                        break
+                    if rows_before >= 2 and not re.match(
+                        r"^(?:Mean\b|When\b|The\s+best\b|Best\b|Bold\b|Higher\b|Lower\b|Results\b|Note\b)", s
+                    ):
+                        break
+                if len(s) < 36 and not is_footnote and not s.endswith((".", "。", ",", ";", ":")):
+                    break
+            cap_offset += len(line)
+        cap_end = pos + cap_offset
+
+        # Scan forward from cap_end for contiguous tabular rows below a top caption.
+        post_cap_lines = paper[cap_end:after_end].splitlines(keepends=True)
+        rows_after = 0
+        prose_streak_after = 0
+        keep_after_chars = 0
+        for line in post_cap_lines:
+            s = line.strip()
+            if _is_tabular_data_line(s):
+                rows_after += 1
+                prose_streak_after = 0
+                keep_after_chars += len(line)
+            elif _is_prose_paragraph_line(s):
+                if rows_after >= 2:
+                    break
+                prose_streak_after += 1
+                if prose_streak_after >= 4:
+                    break
+                keep_after_chars += len(line)
+            else:
+                keep_after_chars += len(line)
+        if rows_after == 0:
+            keep_after_chars = 0
+        trimmed_after_end = min(after_end, cap_end + keep_after_chars)
+
+        if rows_after >= 2 and rows_after >= rows_before:
+            seg_start, seg_end = pos, trimmed_after_end
+        elif rows_before >= 2:
+            seg_start, seg_end = trimmed_before_start, cap_end
         else:
             continue
+
+        consumed_until = max(consumed_until, seg_end)
+        snippet = paper[seg_start:seg_end].strip()
         if len(snippet) >= 40:
-            blocks.append(snippet[:1080].rstrip())
+            clipped = snippet if len(snippet) <= 2100 else (snippet[:2100].rsplit(" ", 1)[0].rstrip() or snippet[:2100])
+            blocks.append(clipped)
     return unique(blocks)
 
 
@@ -350,12 +518,12 @@ def _is_baseline_inventory(quote: str) -> bool:
 
 
 def passages(text: str):
-    prepared = strip_bibliography_tail(clean_pdf_text(text)) if _looks_like_pdf(text) else text
+    prepared = strip_bibliography_tail(clean_pdf_text(text)) if _looks_like_pdf(text) else strip_bibliography_tail(text)
     section = None
     for line in prepared.splitlines():
         if not line.strip():
             continue
-        if HEADING.fullmatch(line):
+        if HEADING.fullmatch(line) or APPENDIX_HEADING.fullmatch(line):
             section = line.strip().lstrip("# ")
             continue
         for sentence in re.split(r"(?<=[!?。！？])\s*|(?<=\.)\s+(?=[A-Z\"“\u4e00-\u9fff])", line):
@@ -423,7 +591,7 @@ def _valid_local_paper_claim(quote: str) -> bool:
 
 def extract_local(paper: str, review: str, focus: DisputeType) -> Extraction:
     prof = profile_from_text(paper)
-    claims = []
+    paper_claims = []
     if focus != "citation_dispute":
         for quote, section in passages(paper):
             if (
@@ -431,8 +599,9 @@ def extract_local(paper: str, review: str, focus: DisputeType) -> Extraction:
                 and _valid_local_paper_claim(quote)
                 and not _is_third_party_baseline_observation(quote, prof.baselines)
             ):
-                claims.append(DisputedClaim(source="paper_claim", dispute_type="missing_baseline",
-                                            quote=quote, section=section))
+                paper_claims.append(DisputedClaim(source="paper_claim", dispute_type="missing_baseline",
+                                                  quote=quote, section=section))
+    claims = _deduplicate_paper_claims(paper_claims)[:(2 if review.strip() else 4)]
     if focus == "comprehensive":
         for quote, section in passages(review):
             for kind, pattern in (("citation_dispute", CITATION), ("missing_baseline", MISSING)):
@@ -541,7 +710,7 @@ def extract_claims(paper: str, review: str, focus: DisputeType, client: Structur
     from .ethics.evidence_locator import resolve_verbatim_span
 
     local = extract_local(paper, review, focus)
-    condensed_paper = condense_paper_for_llm(paper, budget=48000)
+    condensed_paper = condense_paper_for_llm(paper, budget=60000)
     result = client.complete(
         EXTRACT_INSTRUCTION,
         {"dispute_type": focus, "paper": condensed_paper, "review": review[:16000],
@@ -604,7 +773,7 @@ def extract_claims(paper: str, review: str, focus: DisputeType, client: Structur
 
     grounded_model_claims = [g for c in result.value.claims if (g := _ground_claim(c)) is not None]
     model_paper_claims = _deduplicate_paper_claims([c for c in grounded_model_claims if c.source == "paper_claim"])
-    paper_cap = 3 if review.strip() else 5
+    paper_cap = 2 if review.strip() else 4
     selected_paper_claims = (
         model_paper_claims[:paper_cap]
         if model_paper_claims
