@@ -5,8 +5,12 @@ import pytest
 
 from contracts.schemas import AuditRequest
 from engine import EvidenceAuditEngine
+from engine.claim_extractor import StudyProfile
+from engine.comparability import compare_paper
 from engine.config import EngineConfig
 from engine.deliberation import ABSTAIN
+from engine.retriever import Literature, Passage
+from engine.synthesis import resolve_requested_works
 
 
 def online_audit(tmp_path, paper, review, assess, kind="missing_baseline"):
@@ -85,3 +89,33 @@ def test_offline_exact_measurement_requires_independent_text(tmp_path):
     assert same.verdicts[0].verdict == "supported" and same.verdicts[0].supporting_anchor_ids
     assert audit("We discuss latency in robotic systems.").verdicts[0].verdict == ABSTAIN
     assert audit("").verdicts[0].verdict == ABSTAIN
+
+
+@pytest.mark.parametrize(("reason", "label"), [
+    ("A2 报告了这批机器人在室内的测量，支持“样机在十二个房间通过测试”的转述。", "supported"),
+    ('论文原文写道：“样机在二十个房间通过测试”。', ABSTAIN),
+    ('The paper says "tested in twenty different rooms".', ABSTAIN),
+    ("A999 给出了测量结果。", ABSTAIN),
+])
+def test_translated_explanation_and_literal_quotes_have_distinct_checks(tmp_path, reason, label):
+    review = "The robots passed the test in twelve rooms."
+    def assess(c):
+        result = opinion(c, "supported", "supporting", [c["evidence"][0]["anchor_id"]])
+        result["reasoning"] = reason
+        return result
+    v, _, _ = online_audit(tmp_path, "All robots passed in 12 rooms.", review, assess)
+    assert v.verdict == label
+
+
+def test_shared_acronym_needs_identifying_evidence_before_dates_are_used():
+    profile = StudyProfile(tasks=["path planning"])
+    def work(pid, title, task, date):
+        return Literature(paper_id=pid, title=title, published_date=date, url=f"https://example.org/{pid}",
+                          source="arXiv", profile=StudyProfile(tasks=[task]), passages=[Passage(text=task)])
+    unrelated = work("new", "ABZ: Relational algebra", "relational algebra", "2026-01-01")
+    relevant = work("prior", "ABZ: Paths in maps", "path planning", "2022-01-01")
+    works = {p.paper_id: p for p in (unrelated, relevant)}
+    ranked = [compare_paper(profile, p, "2024-10-01") for p in works.values()]
+    assert resolve_requested_works(["ABZ"], ranked[:1], works) == (set(), ["ABZ"])
+    assert resolve_requested_works(["ABZ"], ranked, works) == ({"prior"}, [])
+    assert resolve_requested_works([unrelated.title], ranked, works) == ({"new"}, [])

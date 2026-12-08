@@ -98,7 +98,8 @@ part is contradicted or unresolved. Use abstained_insufficient_evidence when the
 evidence for any material part. A shared topic is not partial support. State the specific remaining gap.
 Give a finding for each resolved aspect, with an exact clause from the claim and only the independent
 anchor IDs that establish that aspect. Assign opposite evidence its own stance. Abstention can have no
-findings. Explain in Chinese what each passage establishes and recommend a concrete verification.
+findings. Explain in Chinese what each passage establishes. Cite anchor IDs; keep translations and
+paraphrases in plain prose. Use verbatim quotes only in the language of the source. Recommend a concrete verification.
 Return JSON."""
 
 
@@ -127,41 +128,50 @@ def valid_finding(finding, verdict, sources, anchors):
 
 def apply_assessment(opinion, verdict, sources, anchors):
     if any(not valid_finding(f, verdict, sources, anchors) for f in opinion.findings):
-        return
+        return "提议使用的子句、引文来源或证据方向未通过核验。"
     supporting = unique(i for f in opinion.findings if f.stance == "supporting" for i in f.anchor_ids)
     opposing = unique(i for f in opinion.findings if f.stance == "opposing" for i in f.anchor_ids)
     label = opinion.verdict
     if (label in {"supported", "partially_supported"} and not supporting) or (label == "unsubstantiated" and not opposing):
-        return
+        return "提议的结论缺少对应方向的证据。"
     if verdict.verdict != ABSTAIN:
         # A verified rule about an omitted, included or incompatible candidate remains binding.
         allowed = {verdict.verdict, ABSTAIN}
         if verdict.supporting_anchor_ids:
             allowed.add("partially_supported")
         if label not in allowed:
-            return
+            return "提议与已核验的文献条件冲突。"
     elif label != ABSTAIN:
         if verdict.source != "reviewer_claim":
-            return
+            return "尚无独立证据验证论文的领先主张。"
         external = [sources.literature[i] for i in supporting if i in sources.literature]
         if label == "supported" and (sources.unresolved_targets or EXTERNAL.search(verdict.original_statement) and not external):
-            return
+            return "指定工作或优先权主张仍待外部文献核验。"
         if label == "supported" and any(p.overall_comparability != "comparable" for p in external):
-            return
+            return "文献的公开时间或实验条件不足以建立完整可比性。"
         if label == "unsubstantiated" and sources.unresolved_targets and not all(
             any(t.casefold() in anchors[i].quote.casefold() and COMPARISON.search(anchors[i].quote) for i in opposing)
             for t in sources.unresolved_targets):
-            return
-    # Quotation marks are reserved for text actually present in the cited passages or statement.
+            return "无法确认反证对应所要求的工作。"
+    # Verbatim source quotations and evidence IDs must exist. Chinese paraphrases of an English
+    # passage are explanations; typographical quotation marks alone do not make them source quotes.
     grounded_text = [verdict.original_statement, *(anchors[i].quote for i in supporting + opposing)]
-    if any(not any(q in text for text in grounded_text)
-           for q in re.findall(r'["“]([^"”]{5,})["”]', opinion.reasoning + opinion.recommendation)):
-        return
+    explanation = opinion.reasoning + " " + opinion.recommendation
+    allowed_ids = (set(sources.primary) | sources.literature.keys()) & anchors.keys()
+    if not set(re.findall(r"(?<![A-Za-z0-9])A\d+(?![A-Za-z0-9])", explanation)) <= allowed_ids:
+        return "解释中出现了该主张未提供的证据编号。"
+    for quoted in re.finditer(r'["“]([^"”]{5,})["”]', explanation):
+        literal = quoted[1]
+        explicit = re.search(r"(?:原文(?:写道|表述|指出|为)?|逐字(?:引文|引用)?|verbatim)\s*[:：]?\s*$",
+                             explanation[:quoted.start()], re.IGNORECASE)
+        if (explicit or literal.isascii()) and not any(literal in text for text in grounded_text):
+            return "解释中的直接引文无法在所指原文中定位。"
     verdict.verdict = label
     verdict.supporting_anchor_ids, verdict.opposing_anchor_ids = supporting, opposing
     verdict.confidence = min(opinion.confidence, 0.45 if label == ABSTAIN else 0.95)
     verdict.reasoning = neutralize(opinion.reasoning)
     verdict.recommendation = neutralize(opinion.recommendation)
+    return None
 
 
 def refine_verdicts(client, verdicts, anchors, contexts, cutoff):
@@ -188,6 +198,9 @@ def refine_verdicts(client, verdicts, anchors, contexts, cutoff):
     seen = set()
     for opinion in result.value.assessments:
         if opinion.claim_id in by_id and opinion.claim_id not in seen:
-            apply_assessment(opinion, by_id[opinion.claim_id], contexts[opinion.claim_id], evidence)
+            item = by_id[opinion.claim_id]
+            rejected = apply_assessment(opinion, item, contexts[opinion.claim_id], evidence)
+            if rejected and item.verdict == ABSTAIN:
+                item.reasoning += rejected
             seen.add(opinion.claim_id)
     return result

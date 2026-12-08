@@ -6,9 +6,15 @@ from dataclasses import dataclass, field
 from contracts.schemas import CandidatePaperComparison, ClaimVerdict, EvidenceAnchor
 
 from .claim_extractor import DisputedClaim, StudyProfile
-from .deliberation import ABSTAIN, ClaimSources, reported_result, submission_evidence
+from .deliberation import (
+    ABSTAIN,
+    EXTERNAL,
+    ClaimSources,
+    reported_result,
+    submission_evidence,
+)
 from .ethics.evidence_locator import SourceText, source_key
-from .retriever import Literature, names_work, words
+from .retriever import Literature, names_work, title_key, words
 
 
 @dataclass
@@ -116,15 +122,32 @@ def dimension_anchors(dimension, available, profile, evidence):
     return [i for i in available if any(t and t <= words(evidence[i].quote) for t in terms)]
 
 
+def resolve_requested_works(targets, ranked, papers):
+    resolved, missing = set(), []
+    for target in targets:
+        matches = [c for c in ranked if names_work(target, papers[c.paper_id])]
+        exact = [c for c in matches if title_key(target) in {
+            title_key(s) for s in (papers[c.paper_id].title, c.paper_id, *papers[c.paper_id].aliases)}]
+        if not exact and len(words(target)) < 3:
+            # A shared acronym before a colon can name multiple unrelated papers.
+            matches = [c for c in matches if c.dimensions[1].status == "comparable"]
+        selected = exact or matches
+        if len(selected) == 1 and papers[selected[0].paper_id].passages:
+            resolved.add(selected[0].paper_id)
+        else:
+            missing.append(target)
+    return resolved, missing
+
+
 def assess_claim(index: int, claim: DisputedClaim, profile: StudyProfile, title: str,
                  papers: dict[str, Literature], ranked: list[CandidatePaperComparison], book: EvidenceBook,
                  condition_anchor_ids: list[str], matches: dict) -> tuple[ClaimVerdict, ClaimSources]:
     source = "target_paper" if claim.source == "paper_claim" else "review_comment"
     book.input_quote(source, title if source == "target_paper" else "审稿意见", claim.quote)
-    demands = claim.targets if claim.source == "reviewer_claim" else []
+    demands = claim.targets if claim.source == "reviewer_claim" and (
+        WORK_DEMAND.search(claim.quote) or EXTERNAL.search(claim.quote)) else []
     ctx = ClaimSources(targets=demands, primary=submission_evidence(claim, book.sources["target_paper", title].safe, title, book))
-    ctx.unresolved_targets = [t for t in demands if not any(
-        names_work(t, papers[c.paper_id]) and papers[c.paper_id].passages for c in ranked)]
+    identified, ctx.unresolved_targets = resolve_requested_works(demands, ranked, papers)
     missing = bool(ctx.unresolved_targets)
     if (claim.dispute_type == "citation_dispute" and not demands) or not (
         profile.tasks or profile.datasets or profile.methods or profile.protocols
@@ -134,7 +157,7 @@ def assess_claim(index: int, claim: DisputedClaim, profile: StudyProfile, title:
     examples = {}
     for candidate in ranked:
         paper = papers[candidate.paper_id]
-        if demands and not any(names_work(t, paper) for t in demands):
+        if demands and candidate.paper_id not in identified:
             continue
         candidate = candidate.model_copy(deep=True)
         included = any(names_work(b, paper) for b in profile.baselines)
