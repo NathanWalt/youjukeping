@@ -1,0 +1,12 @@
+{
+  "case_id": "case_02_citation_dispute",
+  "title": "高引用的指令对齐论文是否必须引用",
+  "scenario_tag": "citation_dispute",
+  "venue": "ICLR 2025 公开评议问题 · 教学改写",
+  "submission_cutoff_date": "2024-10-01",
+  "brief_description": "参照公开评议区分相关领域与直接比较义务的讨论，改写为缓存压缩与指令对齐的引用争议。强制引用措辞为教学构造。",
+  "highlight_ethics_feature": "引用实质关联、去名气排序、建设性审稿回复",
+  "openreview_url": "https://openreview.net/forum?id=7NtAIghBsE",
+  "paper_excerpt": "Section 3 Method\nTask: KV cache compression. Core method: token eviction. Protocol: training-free.\nWe evaluate frozen model inference on LongBench and measure cache use at a fixed token budget.",
+  "review_excerpt": "You must cite \"Training language models to follow instructions with human feedback\" because it is a highly cited language-model paper, otherwise I recommend rejection."
+}
