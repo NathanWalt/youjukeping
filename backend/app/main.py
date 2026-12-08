@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from contracts.engine_protocol import EvidenceEngineProtocol
+from backend.app.api.audit import router as audit_router
 from backend.app.api.sessions import router as sessions_router
 from backend.app.config import BackendConfig
 from backend.app.services.orchestrator import AuditOrchestrator
@@ -96,6 +97,7 @@ def create_app(
         }
 
     app.include_router(sessions_router)
+    app.include_router(audit_router)
     return app
 
 
