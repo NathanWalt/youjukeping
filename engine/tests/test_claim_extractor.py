@@ -1,0 +1,38 @@
+import httpx
+
+from engine.claim_extractor import extract_claims, extract_local
+from engine.config import EngineConfig
+from engine.llm_client import StructuredClient
+
+
+def test_bilingual_conditions_and_disputes():
+    paper = ("Section 4 Results\nTask: KV cache compression. Datasets: LongBench. Metrics: F1.\n"
+             "已比较基线：H2O、Full Cache。\nOur method outperforms all existing baselines.")
+    review = '遗漏了《SnapKV》，它采用相同的缓存预算。\nYou must cite "Other Paper" because it defines the loss.'
+    result = extract_local(paper, review, "comprehensive")
+    assert result.profile.datasets == ["LongBench"] and "F1" in result.profile.metrics
+    assert result.profile.baselines == ["H2O", "Full Cache"]
+    assert result.claims[0].quote in paper and result.claims[0].section == "Section 4 Results"
+    assert [c.targets for c in result.claims[1:]] == [["SnapKV"], ["Other Paper"]]
+    assert result.claims[2].reason in review
+    focused = extract_local(paper, review, "citation_dispute")
+    assert len(focused.claims) == 1 and focused.claims[0].source == "reviewer_claim"
+    assert [c.dispute_type for c in extract_local("本文方法全面领先。", "应引用《论文乙》。",
+                                                   "missing_baseline").claims] == ["missing_baseline"]
+
+
+def test_unknown_fields_author_and_year():
+    local = extract_local("任务：光谱分类。数据集：天图。指标：准确率。",
+                          "Please cite Smith et al. (2020) because it defines the benchmark.", "citation_dispute")
+    assert "光谱分类" in local.profile.tasks and "天图" in local.profile.datasets
+    assert local.claims[0].targets == ["Smith et al. (2020)"]
+
+
+def test_model_cannot_invent_quotes_or_datasets():
+    body = '{"profile":{"datasets":["invented"]},"claims":[{"source":"reviewer_claim",'+\
+           '"dispute_type":"citation_dispute","quote":"made up"}]}'
+    client = StructuredClient(EngineConfig(api_key="test"), httpx.MockTransport(
+        lambda req: httpx.Response(200, json={"choices": [{"message": {"content": body}}]})))
+    result = extract_claims("Task: image classification.", 'Please cite "Real Work".', "citation_dispute", client)
+    assert result.used_model and len(result.value.claims) == 1
+    assert not result.value.profile.datasets and result.value.claims[0].targets == ["Real Work"]

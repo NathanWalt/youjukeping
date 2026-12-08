@@ -1,13 +1,63 @@
-# Evidence & Ethics Engine (`engine/`)
+# 有据可评 · 检索与伦理核查引擎
 
-Pure Python engine implementing `contracts.engine_protocol.EvidenceEngineProtocol`:
-- Claim & review dispute extraction
-- Academic retrieval (OpenReview / Semantic Scholar / arXiv with deterministic caching)
-- Submission cutoff temporal verification & 4D experimental comparability matrix
-- Six engineering ethics guardrails (`engine/ethics/`):
-  - Bidirectional neutrality retrieval
-  - Prestige-blind fairness reranker
-  - Privacy & anonymity sanitizer
-  - Document prompt-injection shield
-  - Verbatim evidence anchor verifier
-  - Confidence & human-verification accountability gate
+`engine.create_engine().run_audit(request, on_progress)` 实现冻结的 `EvidenceEngineProtocol`。后端可以在工作线程中同步调用。一次成功调用返回 `AuditResult`，并依次发出六组 `running` 和 `completed` 事件。身份推断和整段评分指令会得到 `blocked_by_ethics`，进度事件会说明跳过的阶段。
+
+## 从仓库根目录运行
+
+使用 Python 3.10 或更高版本。
+
+```sh
+python -m pip install -r engine/requirements.txt
+python -m pytest engine/tests -q
+python -m contracts.export_schema --check
+```
+
+```python
+from contracts.schemas import AuditRequest
+from engine import create_engine
+
+request = AuditRequest(case_id="case_01_missing_baseline")
+result = create_engine().run_audit(request, lambda e: print(e.step_index, e.stage, e.status))
+for claim in result.verdicts:
+    print(claim.original_statement, claim.verdict, claim.recommendation)
+```
+
+上传材料通过 `AuditRequest(paper_title=..., paper_text=..., review_text=...)` 传入。调用者显式指定的文本和截稿日优先。演示文件名与 `case_id` 相同。每次调用独立持有材料、锚点与复核报告。
+
+## DeepSeek 与数据缓存
+
+在仓库根目录的本机 `.env` 填入团队配置。使用根目录模板时，同时填写 API 地址和模型名。
+
+```dotenv
+LLM_API_KEY=<本机密钥>
+LLM_BASE_URL=https://api.deepseek.com
+LLM_MODEL=deepseek-flash
+```
+
+也可以单独配置 `DEEPSEEK_API_KEY`，此时使用 DeepSeek 官方地址，`DEEPSEEK_MODEL` 可覆盖默认模型。通用密钥和专用密钥同时存在时，通用配置优先。客户端通过 Chat Completions JSON 模式提取主张、比对陌生文献并生成评议，对超时、限流及无效 JSON 做有限重试。[DeepSeek JSON 输出文档](https://api-docs.deepseek.com/guides/json_mode/)
+
+| 设置 | 用途 |
+| --- | --- |
+| `ENGINE_OFFLINE=1` | 仅运行本地规则、文献种子和已有查询缓存。缺少密钥和常规 pytest 运行自动使用此模式。 |
+| `ENGINE_TIMEOUT_SECONDS` / `ENGINE_RETRIES` | 单次网络超时与模型重试次数，默认 12 秒和 1 次。 |
+| `ENGINE_CACHE_DIR` | 公开文献的查询缓存，默认 `~/.cache/youjukeping`。每条查询使用摘要作为文件名，并原子写入公开元数据。 |
+| `S2_API_KEY` | Semantic Scholar 可选检索密钥。arXiv 使用公开 Atom API。 |
+
+`cache/literature_cache.json` 收录四篇公开文献。实验摘录链接到 arXiv 首版的对应章节或表格。预置引用量取自 2026-12-08 的 OpenAlex 记录，每篇保留来源链接。引用量用来演示默认排序的流行度偏差。截稿前可得性的依据是最早可核实的公开日期。在线检索遇到某个来源限流时，同一次核查会继续使用其他来源和缓存。
+
+## 六阶段与伦理开关
+
+| 阶段 | 实现与行为 |
+| --- | --- |
+| 解析材料 | `audit_engine.py` 只选取推理所需的正文、审稿文字、标题和截稿日。`privacy_sanitizer.py` 遮盖隐私标识。`prompt_injection_shield.py` 在任何模型或检索调用前隔离文档指令。等长遮盖保留原始偏移。 |
+| 提取主张 | `claim_extractor.py` 分别抽取论文主张、审稿质疑、指定文献和实验条件，保留原句。 |
+| 检索公开文献 | `neutrality_guard.py` 分别搜索可能遗漏的工作与已用基线、协议差异。`retriever.py` 解析 arXiv 和 Semantic Scholar 并合并重复文献。 |
+| 核对实验条件 | `comparability.py` 分项记录公开日期、任务、数据与指标、算力与协议。引用争议另查问题、方法、理论或数据的实质交集。模型提出的跨语言语义对应需要双方原文摘录。`fairness_reranker.py` 按内容计算公平名次。 |
+| 伦理核验 | `ethics/evidence_locator.py` 在指定来源内核验原文，计算左闭右开的字符区间。有页标时保留页码，有章节标题时补全章节。严格模式会把缺少有效依据的判断降为弃答。 |
+| 汇总评议 | `synthesis.py` 区分论文主张与审稿主张，生成可核验的建议。`ethics/accountability.py` 根据置信度、结论、同期边界和注入警报设置人工复核。六个开关沿用 `contracts.schemas.EthicsConfig`。 |
+
+默认截稿日是 2024-10-01。按本项目的筛选口径，截稿前四个自然月到截稿日当天属于同期窗口，之后公开的工作排除出强制对比。仅知年份时保留未知。arXiv 已知在截稿后更新的摘要不能作为截稿前版本的实验依据。
+
+`supported` 和 `unsubstantiated` 的对象是各条 `original_statement`。同一篇被遗漏的文献可以削弱论文的全面领先主张，同时支持审稿人的补比请求。摘要缺少实验表时，引擎能指出比较范围的问题，具体胜负仍需直接成绩。离线模式的新领域覆盖取决于可核验的实验字段与本地文献覆盖。`model_name` 会标出使用的模型、本地规则或调用失败后的回退。
+
+论文和审稿意见的 `char_span` 对应传入文本。外部文献的区间对应同一来源 URL 下按顺序拼接的已采集段落，以两个换行符分隔。外部锚点同时提供章节链接、具体引文和公开日期。PDF 元数据清理、文件销毁和复核日志写入由后端处理。
