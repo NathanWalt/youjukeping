@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createApiClient } from "../src/lib/api";
-import { caseToAuditRequest, demoCases, demoResults } from "../src/lib/mockData";
+import { demoCases, demoResults } from "../src/lib/mockData";
+import { buildAuditRequest, draftFromCase } from "../src/lib/auditInput";
 
 const noop = () => {};
 
 test("case mapper excludes the AC reference field from inference input", () => {
-  const request = caseToAuditRequest({ ...demoCases[0], ac_reference_note: "SECRET_REFERENCE" });
+  const request = buildAuditRequest(draftFromCase({ ...demoCases[0], ac_reference_note: "SECRET_REFERENCE" }));
   assert.equal("ac_reference_note" in request, false);
   assert.equal(JSON.stringify(request).includes("SECRET_REFERENCE"), false);
   assert.equal(request.paper_text, demoCases[0].paper_excerpt);
@@ -87,4 +88,45 @@ test("offline cancellation does not deliver results or report a service error", 
 test("offline mode rejects unknown cases", async () => {
   const api = createApiClient({ mode: "mock" });
   await assert.rejects(api.fetchCaseDetail("not-a-case"), /未找到/);
+});
+
+const pdf = () => new File(["%PDF-1.7\nfixture"], "paper.pdf", { type: "application/pdf" });
+const uploaded = { session_id: "session-2", paper_title: "Uploaded paper", page_count: 2, extracted_text: "Paper body from backend", metadata_stripped: true };
+
+test("PDF upload sends multipart file and review without overriding the boundary", async () => {
+  const api = createApiClient({ mode: "real", fetchImpl: async (url, init) => {
+    assert.equal(String(url), "http://127.0.0.1:8000/api/v1/sessions/upload");
+    assert.equal(init?.method, "POST"); assert.equal(init?.headers, undefined);
+    const body = init?.body as FormData;
+    assert.equal((body.get("file") as File).name, "paper.pdf");
+    assert.equal(body.get("review_text"), "Review with citation request");
+    return Response.json(uploaded);
+  } });
+  assert.deepEqual(await api.uploadSessionPdf(pdf(), "Review with citation request"), uploaded);
+});
+
+test("upload preserves false privacy confirmation and rejects malformed responses", async () => {
+  const api = createApiClient({ mode: "real", fetchImpl: async () => Response.json({ ...uploaded, metadata_stripped: false }) });
+  assert.equal((await api.uploadSessionPdf(pdf())).metadata_stripped, false);
+  for (const response of [{ ...uploaded, metadata_stripped: "true" }, { ...uploaded, session_id: "" }, { ...uploaded, extracted_text: "" }, { ...uploaded, page_count: 0 }]) {
+    const broken = createApiClient({ mode: "real", fetchImpl: async () => Response.json(response) });
+    await assert.rejects(broken.uploadSessionPdf(pdf()), /有效的 PDF 解析结果/);
+  }
+});
+
+test("invalid PDFs and offline uploads never reach the network", async () => {
+  const noNetwork = async () => { assert.fail("invalid or offline upload reached network"); };
+  const api = createApiClient({ mode: "real", fetchImpl: noNetwork });
+  await assert.rejects(api.uploadSessionPdf(new File(["not a PDF"], "paper.pdf")), /不是有效的 PDF/);
+  await assert.rejects(createApiClient({ mode: "mock", fetchImpl: noNetwork }).uploadSessionPdf(pdf()), /离线演示不上传/);
+});
+
+test("upload cancellation is propagated to the fetch transport", async () => {
+  const controller = new AbortController();
+  const api = createApiClient({ mode: "real", fetchImpl: async (_url, init) => {
+    controller.abort();
+    init?.signal?.throwIfAborted();
+    assert.fail("aborted upload completed");
+  } });
+  await assert.rejects(api.uploadSessionPdf(pdf(), "", controller.signal), { name: "AbortError" });
 });
