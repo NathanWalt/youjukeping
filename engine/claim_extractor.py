@@ -73,6 +73,10 @@ MISSING = re.compile(r"omit|missing|overlook|fail(?:s|ed)? to compare|should (?:
                       r"未(?:与|比较|对比)|遗漏|缺少.{0,16}(?:对比|基线)|应.{0,8}比较", re.I)
 CITATION = re.compile(r"\bcit(?:e|ed|ing|ation[s]?)\b|\breferenc(?:e|ing)\b|"
                       r"引用|补引|引述", re.I)
+REVIEW_CONCERN = re.compile(r"\b(?:accuracy|latency|generaliz\w*|ablation|performance|evaluat\w*|"
+                            r"experiments?|datasets?|benchmarks?|metrics?|results?|novelty|priority|prior art)\b"
+                            r"|实验|泛化|消融|评测|性能|指标|创新性|优先权", re.I)
+PRIOR_WORK = re.compile(r"\b(?:novelty|priority|prior art)\b|创新性|优先权", re.I)
 HEADING = re.compile(r"^\s*(?:#{1,6}\s+.+|(?:Section\s+)?\d+(?:\.\d+)*[ .]+[\w\u4e00-\u9fff -]{2,70}|"
                      r"Abstract|Introduction|Experiments|Results|Conclusion|摘要|实验|结论)\s*$", re.I)
 
@@ -146,6 +150,12 @@ def extract_local(paper: str, review: str, focus: DisputeType) -> Extraction:
                 if pattern.search(quote):
                     claims.append(DisputedClaim(source="reviewer_claim", dispute_type=kind, quote=quote,
                                                 section=section, targets=requested_works(quote), reason=quote))
+        for unit in review_units(review):
+            if REVIEW_CONCERN.search(unit) and not HEADING.fullmatch(unit) and not any(
+                    c.source == "reviewer_claim" and c.quote in unit for c in claims):
+                kind = "citation_dispute" if PRIOR_WORK.search(unit) else "missing_baseline"
+                claims.append(DisputedClaim(source="reviewer_claim", dispute_type=kind, quote=unit,
+                                            targets=requested_works(unit), reason=unit))
     else:
         pattern, other = (CITATION, MISSING) if focus == "citation_dispute" else (MISSING, CITATION)
         for quote in review_units(review):
