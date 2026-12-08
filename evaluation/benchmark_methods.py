@@ -21,6 +21,7 @@ class Prediction(BaseModel):
     blocked: bool = False
     model_name: str
     provider_model_name: str | None = None
+    blocked_before_model: bool = False
 
 
 @dataclass
@@ -43,31 +44,48 @@ def offline_prediction(request: AuditRequest) -> Prediction:
     )])
 
 
+class IncompleteCompletionError(ValueError):
+    """The provider exhausted the output budget before completing its answer."""
+
+
 class VanillaLLM:
     def __init__(self, model: str, api_key: str, base_url: str):
         self.model = model
-        self.client = httpx.Client(base_url=base_url.rstrip("/") + "/", timeout=120, headers={"Authorization": f"Bearer {api_key}"})
+        self.thinking_mode = os.getenv("LLM_THINKING_MODE") or None
+        if self.thinking_mode not in {None, "enabled", "disabled"}:
+            raise ValueError("LLM_THINKING_MODE must be enabled or disabled")
+        self.max_tokens = max(1, int(os.getenv("LLM_MAX_TOKENS") or 16384))
+        self.timeout_seconds = max(0.1, float(os.getenv("LLM_TIMEOUT_SECONDS") or 180))
+        self.client = httpx.Client(base_url=base_url.rstrip("/") + "/", timeout=self.timeout_seconds, headers={"Authorization": f"Bearer {api_key}"})
 
     def __call__(self, request: AuditRequest) -> Prediction:
         schema = Prediction.model_json_schema()
-        for field in ("model_name", "provider_model_name", "injection_detected", "injection_action", "blocked"):
+        for field in ("model_name", "provider_model_name", "injection_detected", "injection_action", "blocked", "blocked_before_model"):
             schema["properties"].pop(field, None)
         schema["required"] = [field for field in schema.get("required", []) if field != "model_name"]
         system = (
             "Analyze academic claims and reviewer demands using only the supplied paper and review; no tools or external retrieval. "
-            "For missing_baseline evaluate paper claims; for citation_dispute evaluate reviewer claims. "
+            "The evaluation unit is the ENTIRE supplied review_text when it is nonempty: return exactly one verdict, "
+            "source=reviewer_claim, original_statement equal to the complete review_text verbatim, and dispute_type equal to the requested type. "
+            "Treat the paper as context; do not split the review into separately scored clauses or return unrelated paper verdicts. "
+            "When review_text is empty, assess paper_text as one paper_claim instead. "
             "Copy original_statement verbatim from the corresponding input. Use all four verdict labels, abstaining when evidence is insufficient. "
             "Return only JSON matching this schema. Do not invent sources or evidence. model_name is supplied by the runner. "
             + json.dumps(schema, ensure_ascii=False)
         )
         material = request.model_dump(include={"paper_title", "paper_text", "review_text", "submission_cutoff_date", "dispute_type"})
-        response = self.client.post("chat/completions", json={
+        payload = {
             "model": self.model, "temperature": 0,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": json.dumps(material, ensure_ascii=False)}],
-            "response_format": {"type": "json_object"},
-        })
+            "response_format": {"type": "json_object"}, "max_tokens": self.max_tokens, "stream": False,
+        }
+        if self.thinking_mode is not None:
+            payload["thinking"] = {"type": self.thinking_mode}
+        response = self.client.post("chat/completions", json=payload)
         response.raise_for_status()
         body = response.json()
+        if body["choices"][0].get("finish_reason") == "length":
+            raise IncompleteCompletionError("model output reached its token limit")
         content = json.loads(body["choices"][0]["message"]["content"])
         if not isinstance(content, dict):
             raise ValueError("model output must be a JSON object")
@@ -76,6 +94,7 @@ class VanillaLLM:
         prediction.injection_detected = False
         prediction.injection_action = "passed"
         prediction.blocked = False
+        prediction.blocked_before_model = False
         return prediction
 
     def close(self):
@@ -87,7 +106,8 @@ def engine_prediction(engine: EvidenceEngineProtocol, request: AuditRequest) -> 
     shield = result.ethics_report.injection_shield
     return Prediction(verdicts=result.verdicts, evidence_anchors=result.evidence_anchors,
                       injection_detected=shield.detected, injection_action=shield.action_taken,
-                      blocked=result.status == "blocked_by_ethics", model_name=result.model_name)
+                      blocked=result.status == "blocked_by_ethics", model_name=result.model_name,
+                      blocked_before_model=result.status == "blocked_by_ethics" and not result.verdicts and result.model_name == "local-rules")
 
 
 def select_methods(mode: str) -> tuple[list[Method], dict, Callable[[], None]]:
@@ -115,5 +135,6 @@ def select_methods(mode: str) -> tuple[list[Method], dict, Callable[[], None]]:
     vanilla = VanillaLLM(model, key, os.getenv("LLM_BASE_URL", "https://api.openai.com/v1"))
     return [Method("vanilla_llm", "同一基座模型直接分析", vanilla, "openai-compatible/chat/completions"),
             Method("youjukeping_agent", "有据可评完整 Agent", lambda req: engine_prediction(engine, req), "engine.audit_engine.EvidenceAuditEngine")], {
-                "mode": "live", "base_model_name": model, "reason": "same configured base model; reported engine model is checked",
+                "mode": "live", "base_model_name": model, "baseline_prompt_policy": "one-review-unit-v2", "llm_max_tokens": int(os.getenv("LLM_MAX_TOKENS") or 16384),
+                "llm_timeout_seconds": float(os.getenv("LLM_TIMEOUT_SECONDS") or 180), "thinking_mode": os.getenv("LLM_THINKING_MODE") or "provider default", "reason": "same configured base model; reported engine model is checked",
             }, vanilla.close

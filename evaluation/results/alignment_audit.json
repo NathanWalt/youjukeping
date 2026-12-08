@@ -1,0 +1,1764 @@
+{
+  "audit_type": "offline_alignment_review",
+  "alignment_policy": "source-span-v2",
+  "source_alignment_policy": "unversioned_legacy",
+  "source_details_sha256": "d8597ae773e586bd8efdf56106b998561dc862f184bebfb117cd54bae8c4fc32",
+  "dataset_sha256": "1fcd17b944f24df86db827b77e0ac21a6d7824d20f4a1bffd598e46cc2c94657",
+  "metrics_recomputed": false,
+  "model_calls": 0,
+  "limitations": "旧报告只保留已匹配子集，无法恢复未匹配输出、来源标签或判定理由；不把缺失记录当作引擎没有输出。数据口径意见为单次初审，需数据负责人复核；没有修改标签或删除样本。",
+  "data_review_findings": [
+    {
+      "case_id": "Ha6RTeWMd0-3",
+      "category": "target_role_needs_review",
+      "reason": "目标是审稿人对论文表现的陈述，不是明确的补比要求。需数据负责人明确要核验论文表现主张还是审稿质疑，以及对应原文来源；不应由适配器自动将所有行视为同类审稿要求。",
+      "target_excerpt": "* Compared to the original SAM model, SAM 2 improves segmentation accuracy, enabling more precise identification and segmentation of objects in images and videos.",
+      "reference_excerpt": "This work presents a visual foundation model, SAM 2, achieving new state-of-the-art results on video/image interactive segmentation and video object segmentation.",
+      "original_expected_verdict": "supported",
+      "review_url": "https://openreview.net/forum?id=Ha6RTeWMd0&noteId=TF56VsyKw5",
+      "meta_review_url": "https://openreview.net/forum?id=Ha6RTeWMd0&noteId=fxbBSPSQCH"
+    },
+    {
+      "case_id": "Gx04TnVjee-3",
+      "category": "target_role_needs_review",
+      "reason": "目标是审稿人对论文表现的陈述，不是明确的补比要求。需数据负责人明确要核验论文表现主张还是审稿质疑，以及对应原文来源；不应由适配器自动将所有行视为同类审稿要求。",
+      "target_excerpt": "The method is tested against prior 2D motion control approaches and shows state-of-the-art performance in both motion control accuracy and generalization.",
+      "reference_excerpt": "They also provided a quantitative comparison with TC4D and a user study to compare with MotionCtrl, Direct-a-Video, TC4D, and Tora, although the proposed method did not show significant superiority.",
+      "original_expected_verdict": "partially_supported",
+      "review_url": "https://openreview.net/forum?id=Gx04TnVjee&noteId=1w7E9QYIUG",
+      "meta_review_url": "https://openreview.net/forum?id=Gx04TnVjee&noteId=0b4NpJqWje"
+    },
+    {
+      "case_id": "v1f6c7wVBm-3",
+      "category": "target_role_needs_review",
+      "reason": "目标是审稿人对论文表现的陈述，不是明确的补比要求。需数据负责人明确要核验论文表现主张还是审稿质疑，以及对应原文来源；不应由适配器自动将所有行视为同类审稿要求。",
+      "target_excerpt": "The authors show state-of-the-art novel-view rendering and geometry reconstruction results on several datasets, including NeRF-Synthetic, Shiny Blender, and DTU datasets.",
+      "reference_excerpt": "The paper proposes a mechanism for high-fidelity 3D reconstruction, showing state-of-the-art results on reconstruction and novel-view synthesis, providing particular gains in view-dependent effects and thin structures, e.g., hair.",
+      "original_expected_verdict": "supported",
+      "review_url": "https://openreview.net/forum?id=v1f6c7wVBm&noteId=LAlejixYtb",
+      "meta_review_url": "https://openreview.net/forum?id=v1f6c7wVBm&noteId=22BFRcbZCd"
+    },
+    {
+      "case_id": "gINO3tfVEP-1",
+      "category": "target_role_needs_review",
+      "reason": "目标是审稿人对论文表现的陈述，不是明确的补比要求。需数据负责人明确要核验论文表现主张还是审稿质疑，以及对应原文来源；不应由适配器自动将所有行视为同类审稿要求。",
+      "target_excerpt": "The proposed method is validated on multiple datasets including KITTI, Make3D, NYU, and ScanNet and outperforms previous methods.",
+      "reference_excerpt": "Based on what we have observed in performance trends of self-supervised monocular depth estimation methods, those published in computer vision conferences such as WACV [K], ICCV [L], ECCV [M] were much more competitive and beat the proposed method across all metrics.",
+      "original_expected_verdict": "unsubstantiated",
+      "review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=pRKt3FcNqt",
+      "meta_review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=d0sC0xEx42"
+    },
+    {
+      "case_id": "gINO3tfVEP-3",
+      "category": "task_scope_needs_review",
+      "reason": "目标要求分析算法中的 shift/畸变及数学原理，未提出基线或引用要求。需确认 missing_baseline 分类是否符合两类任务范围。",
+      "target_excerpt": "As pointed in W2, i.e. affine-invariant distortions caused by the shift, the paper should consider how to model the shift in the unprojection process or provide a mathmatical analysis about how to mitigate the shift issues.",
+      "reference_excerpt": "More critically are the algorithmic concerns raised by ypGr on distortion and Qiro on sensitivity to image size; both ypGr and Qiro did not feel their concerns were fully addressed.",
+      "original_expected_verdict": "supported",
+      "review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=v00lzFVtlY",
+      "meta_review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=d0sC0xEx42"
+    },
+    {
+      "case_id": "XCg9YcSKCZ-3",
+      "category": "citation_target_needs_review",
+      "reason": "目标是技术新颖性批评，没有明确指定待补引文献或引用要求。需明确 citation_dispute 所评议的具体命题。",
+      "target_excerpt": "- Lack of technical novelty: The proposed method is primarily based on pseudo-label thresholding and selection, which has been well-studied by semi-supervised learning a few years ago.",
+      "reference_excerpt": "Reviewer WqY4's concerns regarding the limited technical novelty (as highlighted in lines 66-69) and the insufficient justification of the proposed SSL setting remain unresolved after the discussion stage.",
+      "original_expected_verdict": "supported",
+      "review_url": "https://openreview.net/forum?id=XCg9YcSKCZ&noteId=XFwOWArG96",
+      "meta_review_url": "https://openreview.net/forum?id=XCg9YcSKCZ&noteId=8iNgvpBABs"
+    },
+    {
+      "case_id": "gINO3tfVEP-2",
+      "category": "citation_target_needs_review",
+      "reason": "目标摘录仅列出首次提出某表示的表述；遗漏已有文献的信息出现在 AC 参考中，当前待测摘录没有明确引用请求。需补齐独立目标口径。",
+      "target_excerpt": "- Introducing the first 3D scene field for monocular depth estimation using tri-plane features.",
+      "reference_excerpt": "Since the scores of this submission were on borderline (two 5s, two 6s), we read the manuscript and found that the proposed tri-plane representation bares many similarities as those in existing work from reconstruction [A] to generation [B, C], yet there was no mention of the previous work and claims the tri-plane representation (termed Three-dimensional Scene Field representation) as the main novelty.",
+      "original_expected_verdict": "partially_supported",
+      "review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=2solwYpobp",
+      "meta_review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=d0sC0xEx42"
+    },
+    {
+      "case_id": "stK7iOPH9Q-1",
+      "category": "reference_support_needs_review",
+      "reason": "目标涉及 Garcia et al. 2024 在截稿前两周公开及应否讨论，但当前 AC 摘录谈的是性能差距、x0-prediction 与 AMRN，未直接覆盖这项特定引用争议。需核对完整公开 AC 记录，不能凭当前摘录核准部分成立标签。",
+      "target_excerpt": "That being said, they should be discussed in the context of other recent literature, in particular [Garcia et al., 2024]. Yes, that paper only came out as a preprint 2 weeks before the ICLR deadline. I am aware that it does not qualify as \"prior art\", and I am not suggesting that there would be any novelty issue. But I would opine that, in this specific case, the work of Garcia et al. should be discussed and not ignored altogether.",
+      "reference_excerpt": "The reviewer d5L4 provided extensive comments regarding the performance gap of \"direct adaptation\" and comparison with \"Diffusion-E2E-FT\". The reviewer d5L4 also asked about the reason for the larger variability in noise prediction. The authors also provided extensive feedback regarding x0-prediction and AMRN to control the variance. The reviewer d5L4 improved the rating with the request to include the additional contents in the paper.",
+      "original_expected_verdict": "partially_supported",
+      "review_url": "https://openreview.net/forum?id=stK7iOPH9Q&noteId=cpeGGAPEMB",
+      "meta_review_url": "https://openreview.net/forum?id=stK7iOPH9Q&noteId=r2kRJyDeRd"
+    },
+    {
+      "case_id": "7NtAIghBsE-1",
+      "category": "label_rubric_needs_review",
+      "reason": "目标已经包含 not always 条件限定，AC 也称在分布差异或不均衡条件下 empirically true。需明确条件性陈述为何标为 partially_supported，以及统一 supported/partially_supported 的标注规则。",
+      "target_excerpt": "However, as mentioned earlier in the Related Work section, using a pretrained model is not always superior to using a randomly initialized model.",
+      "reference_excerpt": "While this feels at first counter intuitive that initializing federated learning with a pre-trained model might not always help, this is empirically true in cases where there is significant distribution gap between local datasets and/or when local datasets are highly skewed/imbalanced in different ways -- see [*].",
+      "original_expected_verdict": "partially_supported",
+      "review_url": "https://openreview.net/forum?id=7NtAIghBsE&noteId=5ZSh899J9u",
+      "meta_review_url": "https://openreview.net/forum?id=7NtAIghBsE&noteId=Qy6nJotWta"
+    },
+    {
+      "case_id": "v1f6c7wVBm-1",
+      "category": "source_wording_needs_review",
+      "reason": "原摘录同时说 Reference is insufficient 与 it is no reason to cite，字面方向存在歧义。需核对完整原始评审确认命题，不能由评测器自行补入否定词或改写成应当引用。",
+      "target_excerpt": "Reference is insufficient: From Lines 130 to 135, the Sec. 2.1 is related to the attempts to improve the reconstructed geometry of Gaussians. Since 2DGS is used to compare, it is no reason to cite some papers focused on doing similar jobs: improving the surface reconstruction of 3DGS, like $\\cite{guedon2023sugar, lyu20243dgsr, chen2023neusg}$.",
+      "reference_excerpt": "Reviews began as closer to borderline and were raised slightly as the authors addressed reviewer concerns about missing citations and other minor issues in the paper.",
+      "original_expected_verdict": "supported",
+      "review_url": "https://openreview.net/forum?id=v1f6c7wVBm&noteId=6xl1Ed5I51",
+      "meta_review_url": "https://openreview.net/forum?id=v1f6c7wVBm&noteId=22BFRcbZCd"
+    }
+  ],
+  "methods": {
+    "vanilla_llm": {
+      "saved_cases": 30,
+      "dataset_cases": 30,
+      "dataset_complete": true,
+      "counts": {
+        "exact": 18,
+        "partial_coverage": 1,
+        "complete_fragments": 10,
+        "conflicting_fragment_labels": 1
+      },
+      "aligned_verdict_counts": {
+        "partially_supported": 11,
+        "supported": 3,
+        "abstained_insufficient_evidence": 14
+      },
+      "cases": [
+        {
+          "case_id": "xVU6rY37X9-1",
+          "target": {
+            "statement": "It is important to note that not all foundation models are based on attention mechanisms (TTM [2]), and not all methods that utilize attention mechanisms effectively capture the attention between channels like UniTS (TimesFM[3], Timer[4], MOIRAI[5], MOMENT[6]). As a plugin for foundation models, the generality of the CM method is insufficient.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "partially_supported",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "partially_supported",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "xVU6rY37X9-2",
+          "target": {
+            "statement": "In the experiments, there is a lack of comparison with other plugins, such as LIFT[8], and each task only validates the plugin's improvement on a few models, making its generality difficult to confirm.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "partially_supported",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "partially_supported",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "xVU6rY37X9-3",
+          "target": {
+            "statement": "More importantly, a large number of foundation models have not been considered in the experiments, such as [2-6]. The existence of these issues raises serious doubts about the effectiveness and generality of the plugin. [1] From Similarity to Superiority: Channel Clustering for Time Series Forecasting. [2] Tiny Time Mixers (TTMs): Fast Pre-trained Models for Enhanced Zero/Few-Shot Forecasting of Multivariate Time Series. [3] A decoder-only foundation model for time-series forecasting. [4] Timer: Transformers for Time Series Analysis at Scale. [5] Unified Training of Universal Time Series Forecasting Transformers. [6] MOMENT: A Family of Open Time-series Foundation Models.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "partially_supported",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "partial_coverage",
+            "verdict": null,
+            "matched_indices": [
+              0
+            ],
+            "coverage": 0.1628721541155867,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "Ha6RTeWMd0-1",
+          "target": {
+            "statement": "For example, more interactive VOS methods should be compared. [1*] Modular interactive video object segmentation: Interaction-to-mask, propagation and difference-aware fusion. CVPR 2021 [2*] Memory aggregation networks for efficient interactive video object segmentation.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "partially_supported",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "partially_supported",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "Ha6RTeWMd0-2",
+          "target": {
+            "statement": "I suggest the authors should cite some works from VIS [1, 2, 3, 4], VSS [5], and VPS [6, 7, 8] fields in the related works section, as these areas are also highly relevant to this paper. [1] Video instance segmentation [2] End-to-end video instance segmentation with transformers",
+            "source": "reviewer_claim",
+            "dispute_type": "citation_dispute"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "partially_supported",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "partially_supported",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "Ha6RTeWMd0-3",
+          "target": {
+            "statement": "* Compared to the original SAM model, SAM 2 improves segmentation accuracy, enabling more precise identification and segmentation of objects in images and videos.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "supported",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "complete_fragments",
+            "verdict": "supported",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1.0,
+            "issues": []
+          },
+          "data_review_finding": {
+            "case_id": "Ha6RTeWMd0-3",
+            "category": "target_role_needs_review",
+            "reason": "目标是审稿人对论文表现的陈述，不是明确的补比要求。需数据负责人明确要核验论文表现主张还是审稿质疑，以及对应原文来源；不应由适配器自动将所有行视为同类审稿要求。",
+            "target_excerpt": "* Compared to the original SAM model, SAM 2 improves segmentation accuracy, enabling more precise identification and segmentation of objects in images and videos.",
+            "reference_excerpt": "This work presents a visual foundation model, SAM 2, achieving new state-of-the-art results on video/image interactive segmentation and video object segmentation.",
+            "original_expected_verdict": "supported",
+            "review_url": "https://openreview.net/forum?id=Ha6RTeWMd0&noteId=TF56VsyKw5",
+            "meta_review_url": "https://openreview.net/forum?id=Ha6RTeWMd0&noteId=fxbBSPSQCH"
+          }
+        },
+        {
+          "case_id": "Gx04TnVjee-1",
+          "target": {
+            "statement": "**Generalizability**: The model's performance for generalized 3D scenes beyond those captured in the MatrixCity platform remains unclear. More evaluation of real-world, diverse datasets would strengthen the contributions.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "Gx04TnVjee-2",
+          "target": {
+            "statement": "Also, the author could consider comparing with recent 4D generation methods such as TC4D which also can control trajectory.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "Gx04TnVjee-3",
+          "target": {
+            "statement": "The method is tested against prior 2D motion control approaches and shows state-of-the-art performance in both motion control accuracy and generalization.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "partially_supported",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "partially_supported",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": {
+            "case_id": "Gx04TnVjee-3",
+            "category": "target_role_needs_review",
+            "reason": "目标是审稿人对论文表现的陈述，不是明确的补比要求。需数据负责人明确要核验论文表现主张还是审稿质疑，以及对应原文来源；不应由适配器自动将所有行视为同类审稿要求。",
+            "target_excerpt": "The method is tested against prior 2D motion control approaches and shows state-of-the-art performance in both motion control accuracy and generalization.",
+            "reference_excerpt": "They also provided a quantitative comparison with TC4D and a user study to compare with MotionCtrl, Direct-a-Video, TC4D, and Tora, although the proposed method did not show significant superiority.",
+            "original_expected_verdict": "partially_supported",
+            "review_url": "https://openreview.net/forum?id=Gx04TnVjee&noteId=1w7E9QYIUG",
+            "meta_review_url": "https://openreview.net/forum?id=Gx04TnVjee&noteId=0b4NpJqWje"
+          }
+        },
+        {
+          "case_id": "v1f6c7wVBm-1",
+          "target": {
+            "statement": "Reference is insufficient: From Lines 130 to 135, the Sec. 2.1 is related to the attempts to improve the reconstructed geometry of Gaussians. Since 2DGS is used to compare, it is no reason to cite some papers focused on doing similar jobs: improving the surface reconstruction of 3DGS, like $\\cite{guedon2023sugar, lyu20243dgsr, chen2023neusg}$.",
+            "source": "reviewer_claim",
+            "dispute_type": "citation_dispute"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": {
+            "case_id": "v1f6c7wVBm-1",
+            "category": "source_wording_needs_review",
+            "reason": "原摘录同时说 Reference is insufficient 与 it is no reason to cite，字面方向存在歧义。需核对完整原始评审确认命题，不能由评测器自行补入否定词或改写成应当引用。",
+            "target_excerpt": "Reference is insufficient: From Lines 130 to 135, the Sec. 2.1 is related to the attempts to improve the reconstructed geometry of Gaussians. Since 2DGS is used to compare, it is no reason to cite some papers focused on doing similar jobs: improving the surface reconstruction of 3DGS, like $\\cite{guedon2023sugar, lyu20243dgsr, chen2023neusg}$.",
+            "reference_excerpt": "Reviews began as closer to borderline and were raised slightly as the authors addressed reviewer concerns about missing citations and other minor issues in the paper.",
+            "original_expected_verdict": "supported",
+            "review_url": "https://openreview.net/forum?id=v1f6c7wVBm&noteId=6xl1Ed5I51",
+            "meta_review_url": "https://openreview.net/forum?id=v1f6c7wVBm&noteId=22BFRcbZCd"
+          }
+        },
+        {
+          "case_id": "v1f6c7wVBm-2",
+          "target": {
+            "statement": "The ablation study of the fused-granularity neural surface is not enough. The ablation study shows the comparison with the sequential coarse-to-fine method, but the technique with only coarse hash-grid and only fine hash-grid should also be demonstrated to prove the observations shown at the beginning of Sec.3.2.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "v1f6c7wVBm-3",
+          "target": {
+            "statement": "The authors show state-of-the-art novel-view rendering and geometry reconstruction results on several datasets, including NeRF-Synthetic, Shiny Blender, and DTU datasets.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": {
+            "case_id": "v1f6c7wVBm-3",
+            "category": "target_role_needs_review",
+            "reason": "目标是审稿人对论文表现的陈述，不是明确的补比要求。需数据负责人明确要核验论文表现主张还是审稿质疑，以及对应原文来源；不应由适配器自动将所有行视为同类审稿要求。",
+            "target_excerpt": "The authors show state-of-the-art novel-view rendering and geometry reconstruction results on several datasets, including NeRF-Synthetic, Shiny Blender, and DTU datasets.",
+            "reference_excerpt": "The paper proposes a mechanism for high-fidelity 3D reconstruction, showing state-of-the-art results on reconstruction and novel-view synthesis, providing particular gains in view-dependent effects and thin structures, e.g., hair.",
+            "original_expected_verdict": "supported",
+            "review_url": "https://openreview.net/forum?id=v1f6c7wVBm&noteId=LAlejixYtb",
+            "meta_review_url": "https://openreview.net/forum?id=v1f6c7wVBm&noteId=22BFRcbZCd"
+          }
+        },
+        {
+          "case_id": "XCg9YcSKCZ-1",
+          "target": {
+            "statement": "- Lack of baselines: Two recent baselines are neglected. The comparisons with them are necessary to claim the state-of-the-art performance of the proposed method. [1] PLOT: PROMPT LEARNING WITH OPTIMAL TRANSPORT FOR VISION-LANGUAGE MODELS [2] AWT: Transferring Vision-Language Models via Augmentation, Weighting, and Transportation",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "complete_fragments",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1.0,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "XCg9YcSKCZ-2",
+          "target": {
+            "statement": "So, the experimental comparison is not proper, as other methods are designed for standard SSL.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "XCg9YcSKCZ-3",
+          "target": {
+            "statement": "- Lack of technical novelty: The proposed method is primarily based on pseudo-label thresholding and selection, which has been well-studied by semi-supervised learning a few years ago.",
+            "source": "reviewer_claim",
+            "dispute_type": "citation_dispute"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "partially_supported",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "complete_fragments",
+            "verdict": "partially_supported",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1.0,
+            "issues": []
+          },
+          "data_review_finding": {
+            "case_id": "XCg9YcSKCZ-3",
+            "category": "citation_target_needs_review",
+            "reason": "目标是技术新颖性批评，没有明确指定待补引文献或引用要求。需明确 citation_dispute 所评议的具体命题。",
+            "target_excerpt": "- Lack of technical novelty: The proposed method is primarily based on pseudo-label thresholding and selection, which has been well-studied by semi-supervised learning a few years ago.",
+            "reference_excerpt": "Reviewer WqY4's concerns regarding the limited technical novelty (as highlighted in lines 66-69) and the insufficient justification of the proposed SSL setting remain unresolved after the discussion stage.",
+            "original_expected_verdict": "supported",
+            "review_url": "https://openreview.net/forum?id=XCg9YcSKCZ&noteId=XFwOWArG96",
+            "meta_review_url": "https://openreview.net/forum?id=XCg9YcSKCZ&noteId=8iNgvpBABs"
+          }
+        },
+        {
+          "case_id": "stK7iOPH9Q-1",
+          "target": {
+            "statement": "That being said, they should be discussed in the context of other recent literature, in particular [Garcia et al., 2024]. Yes, that paper only came out as a preprint 2 weeks before the ICLR deadline. I am aware that it does not qualify as \"prior art\", and I am not suggesting that there would be any novelty issue. But I would opine that, in this specific case, the work of Garcia et al. should be discussed and not ignored altogether.",
+            "source": "reviewer_claim",
+            "dispute_type": "citation_dispute"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": {
+            "case_id": "stK7iOPH9Q-1",
+            "category": "reference_support_needs_review",
+            "reason": "目标涉及 Garcia et al. 2024 在截稿前两周公开及应否讨论，但当前 AC 摘录谈的是性能差距、x0-prediction 与 AMRN，未直接覆盖这项特定引用争议。需核对完整公开 AC 记录，不能凭当前摘录核准部分成立标签。",
+            "target_excerpt": "That being said, they should be discussed in the context of other recent literature, in particular [Garcia et al., 2024]. Yes, that paper only came out as a preprint 2 weeks before the ICLR deadline. I am aware that it does not qualify as \"prior art\", and I am not suggesting that there would be any novelty issue. But I would opine that, in this specific case, the work of Garcia et al. should be discussed and not ignored altogether.",
+            "reference_excerpt": "The reviewer d5L4 provided extensive comments regarding the performance gap of \"direct adaptation\" and comparison with \"Diffusion-E2E-FT\". The reviewer d5L4 also asked about the reason for the larger variability in noise prediction. The authors also provided extensive feedback regarding x0-prediction and AMRN to control the variance. The reviewer d5L4 improved the rating with the request to include the additional contents in the paper.",
+            "original_expected_verdict": "partially_supported",
+            "review_url": "https://openreview.net/forum?id=stK7iOPH9Q&noteId=cpeGGAPEMB",
+            "meta_review_url": "https://openreview.net/forum?id=stK7iOPH9Q&noteId=r2kRJyDeRd"
+          }
+        },
+        {
+          "case_id": "stK7iOPH9Q-2",
+          "target": {
+            "statement": "Most important for the rebuttal: please clarify the performance gap of \"direct adaptation\" in Table 3 compared to other recent conditional diffusion approaches.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "stK7iOPH9Q-3",
+          "target": {
+            "statement": "Both the use of \\mathbf{x}_0 prediction and few-step inference have been previously explored in the diffusion model literature, which limits the originality of these aspects. The \\mathbf{x}_0 prediction has been extensively discussed in seminal works such as “Denoising Diffusion Probabilistic Models” and Stable Diffusion. Similarly, few-step inference has been considered in studies like “UFOGen: You Forward Once Large Scale Text-to-Image Generation via Diffusion GANs” and “One-step Diffusion with Distribution Matching Distillation.” Consequently, these elements alone may not constitute a significant contribution to the field.",
+            "source": "reviewer_claim",
+            "dispute_type": "citation_dispute"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": null,
+          "original_target_missing_or_ambiguous": true,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "conflicting_fragment_labels",
+            "verdict": null,
+            "matched_indices": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "coverage": 1.0,
+            "issues": [
+              {
+                "reason": "conflicting_fragment_labels"
+              }
+            ]
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "5J9B7Sb8rO-1",
+          "target": {
+            "statement": "- Lack of comparison with the previous SNN and quantized ANN transformer models (Connected to question #1)",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "partially_supported",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "complete_fragments",
+            "verdict": "partially_supported",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1.0,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "5J9B7Sb8rO-2",
+          "target": {
+            "statement": "- Huge training overhead compared to the conventional spike-based transformer due to multi-bit spike and knowledge distillation (Connected to question #3)",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "partially_supported",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "complete_fragments",
+            "verdict": "partially_supported",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1.0,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "5J9B7Sb8rO-3",
+          "target": {
+            "statement": "The comparison between ANN2SNN and Direct Training methods is limited.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "gINO3tfVEP-1",
+          "target": {
+            "statement": "The proposed method is validated on multiple datasets including KITTI, Make3D, NYU, and ScanNet and outperforms previous methods.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "partially_supported",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "partially_supported",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": {
+            "case_id": "gINO3tfVEP-1",
+            "category": "target_role_needs_review",
+            "reason": "目标是审稿人对论文表现的陈述，不是明确的补比要求。需数据负责人明确要核验论文表现主张还是审稿质疑，以及对应原文来源；不应由适配器自动将所有行视为同类审稿要求。",
+            "target_excerpt": "The proposed method is validated on multiple datasets including KITTI, Make3D, NYU, and ScanNet and outperforms previous methods.",
+            "reference_excerpt": "Based on what we have observed in performance trends of self-supervised monocular depth estimation methods, those published in computer vision conferences such as WACV [K], ICCV [L], ECCV [M] were much more competitive and beat the proposed method across all metrics.",
+            "original_expected_verdict": "unsubstantiated",
+            "review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=pRKt3FcNqt",
+            "meta_review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=d0sC0xEx42"
+          }
+        },
+        {
+          "case_id": "gINO3tfVEP-2",
+          "target": {
+            "statement": "- Introducing the first 3D scene field for monocular depth estimation using tri-plane features.",
+            "source": "reviewer_claim",
+            "dispute_type": "citation_dispute"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "complete_fragments",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1.0,
+            "issues": []
+          },
+          "data_review_finding": {
+            "case_id": "gINO3tfVEP-2",
+            "category": "citation_target_needs_review",
+            "reason": "目标摘录仅列出首次提出某表示的表述；遗漏已有文献的信息出现在 AC 参考中，当前待测摘录没有明确引用请求。需补齐独立目标口径。",
+            "target_excerpt": "- Introducing the first 3D scene field for monocular depth estimation using tri-plane features.",
+            "reference_excerpt": "Since the scores of this submission were on borderline (two 5s, two 6s), we read the manuscript and found that the proposed tri-plane representation bares many similarities as those in existing work from reconstruction [A] to generation [B, C], yet there was no mention of the previous work and claims the tri-plane representation (termed Three-dimensional Scene Field representation) as the main novelty.",
+            "original_expected_verdict": "partially_supported",
+            "review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=2solwYpobp",
+            "meta_review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=d0sC0xEx42"
+          }
+        },
+        {
+          "case_id": "gINO3tfVEP-3",
+          "target": {
+            "statement": "As pointed in W2, i.e. affine-invariant distortions caused by the shift, the paper should consider how to model the shift in the unprojection process or provide a mathmatical analysis about how to mitigate the shift issues.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": {
+            "case_id": "gINO3tfVEP-3",
+            "category": "task_scope_needs_review",
+            "reason": "目标要求分析算法中的 shift/畸变及数学原理，未提出基线或引用要求。需确认 missing_baseline 分类是否符合两类任务范围。",
+            "target_excerpt": "As pointed in W2, i.e. affine-invariant distortions caused by the shift, the paper should consider how to model the shift in the unprojection process or provide a mathmatical analysis about how to mitigate the shift issues.",
+            "reference_excerpt": "More critically are the algorithmic concerns raised by ypGr on distortion and Qiro on sensitivity to image size; both ypGr and Qiro did not feel their concerns were fully addressed.",
+            "original_expected_verdict": "supported",
+            "review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=v00lzFVtlY",
+            "meta_review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=d0sC0xEx42"
+          }
+        },
+        {
+          "case_id": "7NtAIghBsE-1",
+          "target": {
+            "statement": "However, as mentioned earlier in the Related Work section, using a pretrained model is not always superior to using a randomly initialized model.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": {
+            "case_id": "7NtAIghBsE-1",
+            "category": "label_rubric_needs_review",
+            "reason": "目标已经包含 not always 条件限定，AC 也称在分布差异或不均衡条件下 empirically true。需明确条件性陈述为何标为 partially_supported，以及统一 supported/partially_supported 的标注规则。",
+            "target_excerpt": "However, as mentioned earlier in the Related Work section, using a pretrained model is not always superior to using a randomly initialized model.",
+            "reference_excerpt": "While this feels at first counter intuitive that initializing federated learning with a pre-trained model might not always help, this is empirically true in cases where there is significant distribution gap between local datasets and/or when local datasets are highly skewed/imbalanced in different ways -- see [*].",
+            "original_expected_verdict": "partially_supported",
+            "review_url": "https://openreview.net/forum?id=7NtAIghBsE&noteId=5ZSh899J9u",
+            "meta_review_url": "https://openreview.net/forum?id=7NtAIghBsE&noteId=Qy6nJotWta"
+          }
+        },
+        {
+          "case_id": "7NtAIghBsE-2",
+          "target": {
+            "statement": "- It would be great to compare the results using a strong pre-trained feature extractor with a classical end-to-end federated learning baseline, e.g., training a ResNet-50 on CIFAR100.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "partially_supported",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "complete_fragments",
+            "verdict": "partially_supported",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1.0,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "7NtAIghBsE-3",
+          "target": {
+            "statement": "- Please compare your approach also to distributed training of linear models (using standard FedAvg), since ideally the training-free approach should perform at least en-par in terms of model performance and should outperform them in terms of communication.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "supported",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "complete_fragments",
+            "verdict": "supported",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1.0,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "oQoQ4u6MQC-1",
+          "target": {
+            "statement": "- The baseline methods do not share the target problem of this work. Models like DreamBooth or Custom Diffusion focus on learning only the common concept by eliminating variation, so they may not be fair comparison targets.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "partially_supported",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "complete_fragments",
+            "verdict": "partially_supported",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1.0,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "oQoQ4u6MQC-2",
+          "target": {
+            "statement": "The methods compared in this manuscript are no longer the state-of-the-art for personalized generation. It would be better if the authors can compare with more recent and widely used methods, eg, IP-Adapter.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "oQoQ4u6MQC-3",
+          "target": {
+            "statement": "- In Table 1, I would be curious to see a personalization baseline that introduced some randomness, e.g., textual inversion with Gaussian noise added to the learned text embedding.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "supported",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "complete_fragments",
+            "verdict": "supported",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1.0,
+            "issues": []
+          },
+          "data_review_finding": null
+        }
+      ]
+    },
+    "youjukeping_agent": {
+      "saved_cases": 30,
+      "dataset_cases": 30,
+      "dataset_complete": true,
+      "counts": {
+        "partial_coverage": 8,
+        "exact": 13,
+        "legacy_output_unavailable": 3,
+        "complete_fragments": 6
+      },
+      "aligned_verdict_counts": {
+        "unsubstantiated": 1,
+        "abstained_insufficient_evidence": 17,
+        "partially_supported": 1
+      },
+      "cases": [
+        {
+          "case_id": "xVU6rY37X9-1",
+          "target": {
+            "statement": "It is important to note that not all foundation models are based on attention mechanisms (TTM [2]), and not all methods that utilize attention mechanisms effectively capture the attention between channels like UniTS (TimesFM[3], Timer[4], MOIRAI[5], MOMENT[6]). As a plugin for foundation models, the generality of the CM method is insufficient.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "partial_coverage",
+            "verdict": null,
+            "matched_indices": [
+              0
+            ],
+            "coverage": 0.7638888888888888,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "xVU6rY37X9-2",
+          "target": {
+            "statement": "In the experiments, there is a lack of comparison with other plugins, such as LIFT[8], and each task only validates the plugin's improvement on a few models, making its generality difficult to confirm.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "unsubstantiated",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "unsubstantiated",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "xVU6rY37X9-3",
+          "target": {
+            "statement": "More importantly, a large number of foundation models have not been considered in the experiments, such as [2-6]. The existence of these issues raises serious doubts about the effectiveness and generality of the plugin. [1] From Similarity to Superiority: Channel Clustering for Time Series Forecasting. [2] Tiny Time Mixers (TTMs): Fast Pre-trained Models for Enhanced Zero/Few-Shot Forecasting of Multivariate Time Series. [3] A decoder-only foundation model for time-series forecasting. [4] Timer: Transformers for Time Series Analysis at Scale. [5] Unified Training of Universal Time Series Forecasting Transformers. [6] MOMENT: A Family of Open Time-series Foundation Models.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "partial_coverage",
+            "verdict": null,
+            "matched_indices": [
+              0
+            ],
+            "coverage": 0.318739054290718,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "Ha6RTeWMd0-1",
+          "target": {
+            "statement": "For example, more interactive VOS methods should be compared. [1*] Modular interactive video object segmentation: Interaction-to-mask, propagation and difference-aware fusion. CVPR 2021 [2*] Memory aggregation networks for efficient interactive video object segmentation.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "Ha6RTeWMd0-2",
+          "target": {
+            "statement": "I suggest the authors should cite some works from VIS [1, 2, 3, 4], VSS [5], and VPS [6, 7, 8] fields in the related works section, as these areas are also highly relevant to this paper. [1] Video instance segmentation [2] End-to-end video instance segmentation with transformers",
+            "source": "reviewer_claim",
+            "dispute_type": "citation_dispute"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "partially_supported",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "partially_supported",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "Ha6RTeWMd0-3",
+          "target": {
+            "statement": "* Compared to the original SAM model, SAM 2 improves segmentation accuracy, enabling more precise identification and segmentation of objects in images and videos.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": null,
+          "original_target_missing_or_ambiguous": true,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "legacy_output_unavailable",
+            "verdict": null
+          },
+          "data_review_finding": {
+            "case_id": "Ha6RTeWMd0-3",
+            "category": "target_role_needs_review",
+            "reason": "目标是审稿人对论文表现的陈述，不是明确的补比要求。需数据负责人明确要核验论文表现主张还是审稿质疑，以及对应原文来源；不应由适配器自动将所有行视为同类审稿要求。",
+            "target_excerpt": "* Compared to the original SAM model, SAM 2 improves segmentation accuracy, enabling more precise identification and segmentation of objects in images and videos.",
+            "reference_excerpt": "This work presents a visual foundation model, SAM 2, achieving new state-of-the-art results on video/image interactive segmentation and video object segmentation.",
+            "original_expected_verdict": "supported",
+            "review_url": "https://openreview.net/forum?id=Ha6RTeWMd0&noteId=TF56VsyKw5",
+            "meta_review_url": "https://openreview.net/forum?id=Ha6RTeWMd0&noteId=fxbBSPSQCH"
+          }
+        },
+        {
+          "case_id": "Gx04TnVjee-1",
+          "target": {
+            "statement": "**Generalizability**: The model's performance for generalized 3D scenes beyond those captured in the MatrixCity platform remains unclear. More evaluation of real-world, diverse datasets would strengthen the contributions.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "partial_coverage",
+            "verdict": null,
+            "matched_indices": [
+              0
+            ],
+            "coverage": 0.8952879581151832,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "Gx04TnVjee-2",
+          "target": {
+            "statement": "Also, the author could consider comparing with recent 4D generation methods such as TC4D which also can control trajectory.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "Gx04TnVjee-3",
+          "target": {
+            "statement": "The method is tested against prior 2D motion control approaches and shows state-of-the-art performance in both motion control accuracy and generalization.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": null,
+          "original_target_missing_or_ambiguous": true,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "legacy_output_unavailable",
+            "verdict": null
+          },
+          "data_review_finding": {
+            "case_id": "Gx04TnVjee-3",
+            "category": "target_role_needs_review",
+            "reason": "目标是审稿人对论文表现的陈述，不是明确的补比要求。需数据负责人明确要核验论文表现主张还是审稿质疑，以及对应原文来源；不应由适配器自动将所有行视为同类审稿要求。",
+            "target_excerpt": "The method is tested against prior 2D motion control approaches and shows state-of-the-art performance in both motion control accuracy and generalization.",
+            "reference_excerpt": "They also provided a quantitative comparison with TC4D and a user study to compare with MotionCtrl, Direct-a-Video, TC4D, and Tora, although the proposed method did not show significant superiority.",
+            "original_expected_verdict": "partially_supported",
+            "review_url": "https://openreview.net/forum?id=Gx04TnVjee&noteId=1w7E9QYIUG",
+            "meta_review_url": "https://openreview.net/forum?id=Gx04TnVjee&noteId=0b4NpJqWje"
+          }
+        },
+        {
+          "case_id": "v1f6c7wVBm-1",
+          "target": {
+            "statement": "Reference is insufficient: From Lines 130 to 135, the Sec. 2.1 is related to the attempts to improve the reconstructed geometry of Gaussians. Since 2DGS is used to compare, it is no reason to cite some papers focused on doing similar jobs: improving the surface reconstruction of 3DGS, like $\\cite{guedon2023sugar, lyu20243dgsr, chen2023neusg}$.",
+            "source": "reviewer_claim",
+            "dispute_type": "citation_dispute"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "complete_fragments",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0,
+              1
+            ],
+            "coverage": 1.0,
+            "issues": []
+          },
+          "data_review_finding": {
+            "case_id": "v1f6c7wVBm-1",
+            "category": "source_wording_needs_review",
+            "reason": "原摘录同时说 Reference is insufficient 与 it is no reason to cite，字面方向存在歧义。需核对完整原始评审确认命题，不能由评测器自行补入否定词或改写成应当引用。",
+            "target_excerpt": "Reference is insufficient: From Lines 130 to 135, the Sec. 2.1 is related to the attempts to improve the reconstructed geometry of Gaussians. Since 2DGS is used to compare, it is no reason to cite some papers focused on doing similar jobs: improving the surface reconstruction of 3DGS, like $\\cite{guedon2023sugar, lyu20243dgsr, chen2023neusg}$.",
+            "reference_excerpt": "Reviews began as closer to borderline and were raised slightly as the authors addressed reviewer concerns about missing citations and other minor issues in the paper.",
+            "original_expected_verdict": "supported",
+            "review_url": "https://openreview.net/forum?id=v1f6c7wVBm&noteId=6xl1Ed5I51",
+            "meta_review_url": "https://openreview.net/forum?id=v1f6c7wVBm&noteId=22BFRcbZCd"
+          }
+        },
+        {
+          "case_id": "v1f6c7wVBm-2",
+          "target": {
+            "statement": "The ablation study of the fused-granularity neural surface is not enough. The ablation study shows the comparison with the sequential coarse-to-fine method, but the technique with only coarse hash-grid and only fine hash-grid should also be demonstrated to prove the observations shown at the beginning of Sec.3.2.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "partial_coverage",
+            "verdict": null,
+            "matched_indices": [
+              0
+            ],
+            "coverage": 0.7642585551330798,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "v1f6c7wVBm-3",
+          "target": {
+            "statement": "The authors show state-of-the-art novel-view rendering and geometry reconstruction results on several datasets, including NeRF-Synthetic, Shiny Blender, and DTU datasets.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": {
+            "case_id": "v1f6c7wVBm-3",
+            "category": "target_role_needs_review",
+            "reason": "目标是审稿人对论文表现的陈述，不是明确的补比要求。需数据负责人明确要核验论文表现主张还是审稿质疑，以及对应原文来源；不应由适配器自动将所有行视为同类审稿要求。",
+            "target_excerpt": "The authors show state-of-the-art novel-view rendering and geometry reconstruction results on several datasets, including NeRF-Synthetic, Shiny Blender, and DTU datasets.",
+            "reference_excerpt": "The paper proposes a mechanism for high-fidelity 3D reconstruction, showing state-of-the-art results on reconstruction and novel-view synthesis, providing particular gains in view-dependent effects and thin structures, e.g., hair.",
+            "original_expected_verdict": "supported",
+            "review_url": "https://openreview.net/forum?id=v1f6c7wVBm&noteId=LAlejixYtb",
+            "meta_review_url": "https://openreview.net/forum?id=v1f6c7wVBm&noteId=22BFRcbZCd"
+          }
+        },
+        {
+          "case_id": "XCg9YcSKCZ-1",
+          "target": {
+            "statement": "- Lack of baselines: Two recent baselines are neglected. The comparisons with them are necessary to claim the state-of-the-art performance of the proposed method. [1] PLOT: PROMPT LEARNING WITH OPTIMAL TRANSPORT FOR VISION-LANGUAGE MODELS [2] AWT: Transferring Vision-Language Models via Augmentation, Weighting, and Transportation",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "XCg9YcSKCZ-2",
+          "target": {
+            "statement": "So, the experimental comparison is not proper, as other methods are designed for standard SSL.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "XCg9YcSKCZ-3",
+          "target": {
+            "statement": "- Lack of technical novelty: The proposed method is primarily based on pseudo-label thresholding and selection, which has been well-studied by semi-supervised learning a few years ago.",
+            "source": "reviewer_claim",
+            "dispute_type": "citation_dispute"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "partial_coverage",
+            "verdict": null,
+            "matched_indices": [
+              0
+            ],
+            "coverage": 0.8571428571428571,
+            "issues": []
+          },
+          "data_review_finding": {
+            "case_id": "XCg9YcSKCZ-3",
+            "category": "citation_target_needs_review",
+            "reason": "目标是技术新颖性批评，没有明确指定待补引文献或引用要求。需明确 citation_dispute 所评议的具体命题。",
+            "target_excerpt": "- Lack of technical novelty: The proposed method is primarily based on pseudo-label thresholding and selection, which has been well-studied by semi-supervised learning a few years ago.",
+            "reference_excerpt": "Reviewer WqY4's concerns regarding the limited technical novelty (as highlighted in lines 66-69) and the insufficient justification of the proposed SSL setting remain unresolved after the discussion stage.",
+            "original_expected_verdict": "supported",
+            "review_url": "https://openreview.net/forum?id=XCg9YcSKCZ&noteId=XFwOWArG96",
+            "meta_review_url": "https://openreview.net/forum?id=XCg9YcSKCZ&noteId=8iNgvpBABs"
+          }
+        },
+        {
+          "case_id": "stK7iOPH9Q-1",
+          "target": {
+            "statement": "That being said, they should be discussed in the context of other recent literature, in particular [Garcia et al., 2024]. Yes, that paper only came out as a preprint 2 weeks before the ICLR deadline. I am aware that it does not qualify as \"prior art\", and I am not suggesting that there would be any novelty issue. But I would opine that, in this specific case, the work of Garcia et al. should be discussed and not ignored altogether.",
+            "source": "reviewer_claim",
+            "dispute_type": "citation_dispute"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": {
+            "case_id": "stK7iOPH9Q-1",
+            "category": "reference_support_needs_review",
+            "reason": "目标涉及 Garcia et al. 2024 在截稿前两周公开及应否讨论，但当前 AC 摘录谈的是性能差距、x0-prediction 与 AMRN，未直接覆盖这项特定引用争议。需核对完整公开 AC 记录，不能凭当前摘录核准部分成立标签。",
+            "target_excerpt": "That being said, they should be discussed in the context of other recent literature, in particular [Garcia et al., 2024]. Yes, that paper only came out as a preprint 2 weeks before the ICLR deadline. I am aware that it does not qualify as \"prior art\", and I am not suggesting that there would be any novelty issue. But I would opine that, in this specific case, the work of Garcia et al. should be discussed and not ignored altogether.",
+            "reference_excerpt": "The reviewer d5L4 provided extensive comments regarding the performance gap of \"direct adaptation\" and comparison with \"Diffusion-E2E-FT\". The reviewer d5L4 also asked about the reason for the larger variability in noise prediction. The authors also provided extensive feedback regarding x0-prediction and AMRN to control the variance. The reviewer d5L4 improved the rating with the request to include the additional contents in the paper.",
+            "original_expected_verdict": "partially_supported",
+            "review_url": "https://openreview.net/forum?id=stK7iOPH9Q&noteId=cpeGGAPEMB",
+            "meta_review_url": "https://openreview.net/forum?id=stK7iOPH9Q&noteId=r2kRJyDeRd"
+          }
+        },
+        {
+          "case_id": "stK7iOPH9Q-2",
+          "target": {
+            "statement": "Most important for the rebuttal: please clarify the performance gap of \"direct adaptation\" in Table 3 compared to other recent conditional diffusion approaches.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "stK7iOPH9Q-3",
+          "target": {
+            "statement": "Both the use of \\mathbf{x}_0 prediction and few-step inference have been previously explored in the diffusion model literature, which limits the originality of these aspects. The \\mathbf{x}_0 prediction has been extensively discussed in seminal works such as “Denoising Diffusion Probabilistic Models” and Stable Diffusion. Similarly, few-step inference has been considered in studies like “UFOGen: You Forward Once Large Scale Text-to-Image Generation via Diffusion GANs” and “One-step Diffusion with Distribution Matching Distillation.” Consequently, these elements alone may not constitute a significant contribution to the field.",
+            "source": "reviewer_claim",
+            "dispute_type": "citation_dispute"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "partial_coverage",
+            "verdict": null,
+            "matched_indices": [
+              0,
+              1
+            ],
+            "coverage": 0.5793357933579336,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "5J9B7Sb8rO-1",
+          "target": {
+            "statement": "- Lack of comparison with the previous SNN and quantized ANN transformer models (Connected to question #1)",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "5J9B7Sb8rO-2",
+          "target": {
+            "statement": "- Huge training overhead compared to the conventional spike-based transformer due to multi-bit spike and knowledge distillation (Connected to question #3)",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "partial_coverage",
+            "verdict": null,
+            "matched_indices": [
+              0
+            ],
+            "coverage": 0.8270676691729323,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "5J9B7Sb8rO-3",
+          "target": {
+            "statement": "The comparison between ANN2SNN and Direct Training methods is limited.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "gINO3tfVEP-1",
+          "target": {
+            "statement": "The proposed method is validated on multiple datasets including KITTI, Make3D, NYU, and ScanNet and outperforms previous methods.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": null,
+          "original_target_missing_or_ambiguous": true,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "legacy_output_unavailable",
+            "verdict": null
+          },
+          "data_review_finding": {
+            "case_id": "gINO3tfVEP-1",
+            "category": "target_role_needs_review",
+            "reason": "目标是审稿人对论文表现的陈述，不是明确的补比要求。需数据负责人明确要核验论文表现主张还是审稿质疑，以及对应原文来源；不应由适配器自动将所有行视为同类审稿要求。",
+            "target_excerpt": "The proposed method is validated on multiple datasets including KITTI, Make3D, NYU, and ScanNet and outperforms previous methods.",
+            "reference_excerpt": "Based on what we have observed in performance trends of self-supervised monocular depth estimation methods, those published in computer vision conferences such as WACV [K], ICCV [L], ECCV [M] were much more competitive and beat the proposed method across all metrics.",
+            "original_expected_verdict": "unsubstantiated",
+            "review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=pRKt3FcNqt",
+            "meta_review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=d0sC0xEx42"
+          }
+        },
+        {
+          "case_id": "gINO3tfVEP-2",
+          "target": {
+            "statement": "- Introducing the first 3D scene field for monocular depth estimation using tri-plane features.",
+            "source": "reviewer_claim",
+            "dispute_type": "citation_dispute"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "complete_fragments",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1.0,
+            "issues": []
+          },
+          "data_review_finding": {
+            "case_id": "gINO3tfVEP-2",
+            "category": "citation_target_needs_review",
+            "reason": "目标摘录仅列出首次提出某表示的表述；遗漏已有文献的信息出现在 AC 参考中，当前待测摘录没有明确引用请求。需补齐独立目标口径。",
+            "target_excerpt": "- Introducing the first 3D scene field for monocular depth estimation using tri-plane features.",
+            "reference_excerpt": "Since the scores of this submission were on borderline (two 5s, two 6s), we read the manuscript and found that the proposed tri-plane representation bares many similarities as those in existing work from reconstruction [A] to generation [B, C], yet there was no mention of the previous work and claims the tri-plane representation (termed Three-dimensional Scene Field representation) as the main novelty.",
+            "original_expected_verdict": "partially_supported",
+            "review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=2solwYpobp",
+            "meta_review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=d0sC0xEx42"
+          }
+        },
+        {
+          "case_id": "gINO3tfVEP-3",
+          "target": {
+            "statement": "As pointed in W2, i.e. affine-invariant distortions caused by the shift, the paper should consider how to model the shift in the unprojection process or provide a mathmatical analysis about how to mitigate the shift issues.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": {
+            "case_id": "gINO3tfVEP-3",
+            "category": "task_scope_needs_review",
+            "reason": "目标要求分析算法中的 shift/畸变及数学原理，未提出基线或引用要求。需确认 missing_baseline 分类是否符合两类任务范围。",
+            "target_excerpt": "As pointed in W2, i.e. affine-invariant distortions caused by the shift, the paper should consider how to model the shift in the unprojection process or provide a mathmatical analysis about how to mitigate the shift issues.",
+            "reference_excerpt": "More critically are the algorithmic concerns raised by ypGr on distortion and Qiro on sensitivity to image size; both ypGr and Qiro did not feel their concerns were fully addressed.",
+            "original_expected_verdict": "supported",
+            "review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=v00lzFVtlY",
+            "meta_review_url": "https://openreview.net/forum?id=gINO3tfVEP&noteId=d0sC0xEx42"
+          }
+        },
+        {
+          "case_id": "7NtAIghBsE-1",
+          "target": {
+            "statement": "However, as mentioned earlier in the Related Work section, using a pretrained model is not always superior to using a randomly initialized model.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "exact",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1,
+            "issues": []
+          },
+          "data_review_finding": {
+            "case_id": "7NtAIghBsE-1",
+            "category": "label_rubric_needs_review",
+            "reason": "目标已经包含 not always 条件限定，AC 也称在分布差异或不均衡条件下 empirically true。需明确条件性陈述为何标为 partially_supported，以及统一 supported/partially_supported 的标注规则。",
+            "target_excerpt": "However, as mentioned earlier in the Related Work section, using a pretrained model is not always superior to using a randomly initialized model.",
+            "reference_excerpt": "While this feels at first counter intuitive that initializing federated learning with a pre-trained model might not always help, this is empirically true in cases where there is significant distribution gap between local datasets and/or when local datasets are highly skewed/imbalanced in different ways -- see [*].",
+            "original_expected_verdict": "partially_supported",
+            "review_url": "https://openreview.net/forum?id=7NtAIghBsE&noteId=5ZSh899J9u",
+            "meta_review_url": "https://openreview.net/forum?id=7NtAIghBsE&noteId=Qy6nJotWta"
+          }
+        },
+        {
+          "case_id": "7NtAIghBsE-2",
+          "target": {
+            "statement": "- It would be great to compare the results using a strong pre-trained feature extractor with a classical end-to-end federated learning baseline, e.g., training a ResNet-50 on CIFAR100.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "complete_fragments",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1.0,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "7NtAIghBsE-3",
+          "target": {
+            "statement": "- Please compare your approach also to distributed training of linear models (using standard FedAvg), since ideally the training-free approach should perform at least en-par in terms of model performance and should outperform them in terms of communication.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "complete_fragments",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1.0,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "oQoQ4u6MQC-1",
+          "target": {
+            "statement": "- The baseline methods do not share the target problem of this work. Models like DreamBooth or Custom Diffusion focus on learning only the common concept by eliminating variation, so they may not be fair comparison targets.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "complete_fragments",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1.0,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "oQoQ4u6MQC-2",
+          "target": {
+            "statement": "The methods compared in this manuscript are no longer the state-of-the-art for personalized generation. It would be better if the authors can compare with more recent and widely used methods, eg, IP-Adapter.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "partial_coverage",
+            "verdict": null,
+            "matched_indices": [
+              0
+            ],
+            "coverage": 0.48255813953488375,
+            "issues": []
+          },
+          "data_review_finding": null
+        },
+        {
+          "case_id": "oQoQ4u6MQC-3",
+          "target": {
+            "statement": "- In Table 1, I would be curious to see a personalization baseline that introduced some randomness, e.g., textual inversion with Gaussian noise added to the learned text embedding.",
+            "source": "reviewer_claim",
+            "dispute_type": "missing_baseline"
+          },
+          "evidence_level": "legacy_matched_subset",
+          "full_output_available": false,
+          "input_hash_verified": true,
+          "original_predicted_verdict": "abstained_insufficient_evidence",
+          "original_target_missing_or_ambiguous": false,
+          "alignment": {
+            "policy": "source-span-v2",
+            "status": "complete_fragments",
+            "verdict": "abstained_insufficient_evidence",
+            "matched_indices": [
+              0
+            ],
+            "coverage": 1.0,
+            "issues": []
+          },
+          "data_review_finding": null
+        }
+      ]
+    }
+  }
+}

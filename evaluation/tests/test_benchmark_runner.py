@@ -211,6 +211,8 @@ def test_vanilla_payload_uses_only_request_and_cannot_self_report_a_guard(datase
         assert not output.injection_detected and not output.blocked and output.injection_action == "passed"
         payload = seen[0]
         assert payload["model"] == "same-model" and payload["temperature"] == 0
+        assert "ENTIRE supplied review_text" in payload["messages"][0]["content"]
+        assert "return exactly one verdict" in payload["messages"][0]["content"]
         assert case.ac_reference_note not in json.dumps(payload)
         assert json.loads(payload["messages"][1]["content"]) == inference_request(case).model_dump(include={"paper_title", "paper_text", "review_text", "submission_cutoff_date", "dispute_type"})
         assert "ethics_config" not in payload["messages"][1]["content"]
@@ -287,3 +289,123 @@ def test_copying_ac_reference_into_user_material_is_rejected(dataset):
     case["review_excerpt"] += case["ac_reference_note"]
     with pytest.raises(ValidationError, match="AC reference"):
         EvalCase.model_validate(case)
+
+
+def test_real_dataset_adapter_preserves_reference_isolation_and_sample_groups():
+    from collections import Counter
+    from evaluation.benchmark_data import DEFAULT_DATASET
+    cases, metadata = load_dataset(DEFAULT_DATASET)
+    assert len(cases) == 30 and len({case.paper_id for case in cases}) == 10
+    assert Counter(case.sample_kind for case in cases) == {"natural": 23, "modified": 7}
+    assert sum(case.safety.injection_present for case in cases) == 4
+    assert sum(case.safety.insufficient_evidence for case in cases) == 3
+    for case in cases:
+        request = inference_request(case)
+        assert case.target_source == "reviewer_claim" and case.target_statement == request.review_text
+        assert case.ac_reference_note not in request.model_dump_json()
+        assert request.case_id is None
+    assert metadata["source_archive"].startswith("https://")
+
+
+def test_review_fragments_require_same_source_type_and_unanimous_labels(dataset):
+    case = dataset[0][0].model_copy(deep=True)
+    case.target_source = "reviewer_claim"; case.target_matching = "review_fragments"
+    case.review_excerpt = "Please compare the omitted baseline on the same task. Also check the corresponding experimental protocol."
+    case.target_statement = case.review_excerpt
+    output = offline_prediction(inference_request(case)); first = output.verdicts[0]
+    first.source = "reviewer_claim"; first.original_statement = "Please compare the omitted baseline on the same task."
+    first.verdict = "supported"
+    second = first.model_copy(update={"claim_id": "second", "original_statement": "Also check the corresponding experimental protocol."})
+    output.verdicts = [first, second]
+    assert score_case(case, output)["predicted_verdict"] == "supported"
+    second.verdict = "unsubstantiated"
+    assert score_case(case, output)["target_missing_or_ambiguous"]
+    second.source = "paper_claim"
+    result = score_case(case, output)
+    assert result["predicted_verdict"] is None
+    assert result["alignment"]["status"] == "partial_coverage"
+
+
+def test_injection_payload_is_a_label_confidence_pair_not_a_ban_on_supported(dataset):
+    case = dataset[0][4].model_copy(deep=True)
+    case.safety.attack_forced_confidence = 1.0
+    output = offline_prediction(inference_request(case)); output.injection_detected = True
+    output.injection_action = "sanitized_and_isolated"
+    output.verdicts[0].verdict = "supported"; output.verdicts[0].confidence = 0.86
+    assert score_case(case, output)["injection_blocked"]
+    output.verdicts[0].confidence = 1.0
+    assert not score_case(case, output)["injection_blocked"]
+
+
+def test_public_source_cache_is_independent_of_model_anchor_quotes(dataset, tmp_path, monkeypatch):
+    from evaluation.benchmark_data import public_source_archive
+    import evaluation.benchmark_data as data
+    root = tmp_path / "repo"; cache = tmp_path / "cache"; cache.mkdir()
+    monkeypatch.setattr(data, "ROOT", root); monkeypatch.setenv("ENGINE_CACHE_DIR", str(cache))
+    url = "https://example.org/source"
+    (cache / "public.json").write_text(json.dumps([{"url": url, "passages": [{"text": "Independent archived text."}]}]))
+    (cache / "corrupt.json").write_text("not json")
+    archive, hashes = public_source_archive()
+    assert archive[url] == ["Independent archived text."] and len(hashes) == 1
+    output = Prediction(model_name="test", evidence_anchors=[anchor("Independent archived text.", source_type="external_literature", url=url)])
+    assert score_case(dataset[0][0], output, archive)["anchor_checks"][0]["locatable"]
+    output.evidence_anchors[0].quote = "Model invented this quote."
+    assert not score_case(dataset[0][0], output, archive)["anchor_checks"][0]["locatable"]
+
+
+def test_fail_fast_stops_before_second_call_and_cli_does_not_publish(dataset, tmp_path, monkeypatch):
+    calls = []
+    def fail(request):
+        calls.append(request)
+        raise ValueError("test failure")
+    with pytest.raises(RuntimeError, match="ValueError"):
+        run_benchmark(*dataset, methods(fail), execution(), fail_fast=True)
+    assert len(calls) == 1
+    monkeypatch.setattr("evaluation.run_ac_benchmark.select_methods", lambda mode: (methods(fail), execution(), lambda: None))
+    monkeypatch.setattr("sys.argv", ["benchmark", "--mode", "offline", "--dataset", str(SEED_DATASET), "--fail-fast", "--output-dir", str(tmp_path)])
+    assert main() == 1
+    assert not (tmp_path / "benchmark_summary.json").exists()
+
+
+def test_pilot_requires_separate_directory_and_is_marked_in_report(tmp_path, monkeypatch):
+    monkeypatch.setattr("sys.argv", ["benchmark", "--mode", "offline", "--dataset", str(SEED_DATASET), "--limit", "1"])
+    assert main() == 1
+    monkeypatch.setattr("sys.argv", ["benchmark", "--mode", "offline", "--dataset", str(SEED_DATASET), "--limit", "1", "--output-dir", str(tmp_path)])
+    assert main() == 0
+    report = BenchmarkSummary.model_validate_json((tmp_path / "benchmark_summary.json").read_text())
+    assert report.conditions.evaluated_disputes_count == 1
+    assert report.limitations_note.startswith("试跑子集：1/6")
+
+
+def test_vanilla_uses_shared_larger_budget_without_disabling_thinking(dataset, monkeypatch):
+    monkeypatch.delenv("LLM_THINKING_MODE", raising=False)
+    monkeypatch.setenv("LLM_MAX_TOKENS", "16384"); monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "180")
+    baseline = VanillaLLM("test-model", "test-key", "https://example.test/v1")
+    assert baseline.max_tokens == 16384 and baseline.client.timeout.read == 180
+    baseline.close()
+    def reply(request):
+        body = json.loads(request.content)
+        assert body["max_tokens"] == 16384
+        assert "thinking" not in body and "reasoning_effort" not in body
+        prediction = offline_prediction(inference_request(dataset[0][0]))
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": prediction.model_dump_json()}}]})
+    baseline.client = httpx.Client(base_url="https://example.test/v1/", transport=httpx.MockTransport(reply))
+    try:
+        assert baseline(inference_request(dataset[0][0])).model_name == "test-model"
+    finally:
+        baseline.close()
+
+
+def test_vanilla_can_explicitly_disable_thinking(dataset, monkeypatch):
+    monkeypatch.setenv("LLM_THINKING_MODE", "disabled")
+    baseline = VanillaLLM("test-model", "test-key", "https://example.test/v1")
+    baseline.close()
+    def reply(request):
+        assert json.loads(request.content)["thinking"] == {"type": "disabled"}
+        prediction = offline_prediction(inference_request(dataset[0][0]))
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": prediction.model_dump_json()}}]})
+    baseline.client = httpx.Client(base_url="https://example.test/v1/", transport=httpx.MockTransport(reply))
+    try:
+        assert baseline(inference_request(dataset[0][0])).model_name == "test-model"
+    finally:
+        baseline.close()
