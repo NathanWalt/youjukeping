@@ -11,10 +11,12 @@ from fastapi.responses import JSONResponse
 
 from contracts.engine_protocol import EvidenceEngineProtocol
 from backend.app.api.audit import router as audit_router
+from backend.app.api.reviews import router as reviews_router
 from backend.app.api.sessions import router as sessions_router
 from backend.app.config import BackendConfig
 from backend.app.services.orchestrator import AuditOrchestrator
 from backend.app.services.session_sandbox import SessionSandbox
+from backend.app.storage.audit_store import AuditStore
 
 VERSION = "0.1.0"
 
@@ -46,6 +48,7 @@ def create_app(
     )
     app.state.config = cfg
     app.state.sandbox = SessionSandbox(cfg.runtime_sandbox_dir)
+    app.state.audit_store = AuditStore(cfg.audit_db_path)
     app.state.orchestrator = AuditOrchestrator(
         config=cfg,
         sandbox=app.state.sandbox,
@@ -98,6 +101,7 @@ def create_app(
 
     app.include_router(sessions_router)
     app.include_router(audit_router)
+    app.include_router(reviews_router)
     return app
 
 

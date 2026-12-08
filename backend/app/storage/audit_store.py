@@ -1,0 +1,367 @@
+"""Thread-safe SQLite persistence for human-in-the-loop reviews and ethics guardrail logs."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sqlite3
+import threading
+from typing import Iterator
+from uuid import uuid4
+
+from contracts.schemas import (
+    AuditResult,
+    HumanReviewActionRequest,
+    HumanReviewRecord,
+)
+
+ACTION_TO_STATUS = {
+    "approve": "approved",
+    "reject_with_correction": "rejected_with_correction",
+    "supplement_evidence": "supplemented",
+}
+
+
+class AuditNotFoundError(LookupError):
+    """Raised when attempting to review a non-existent audit_id or claim_id."""
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class AuditStore:
+    """SQLite store backed by WAL mode and a re-entrant write lock."""
+
+    def __init__(self, db_path: Path) -> None:
+        self.db_path = db_path.resolve()
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._init_schema()
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        conn = sqlite3.connect(str(self.db_path), timeout=5.0)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("PRAGMA busy_timeout = 5000;")
+            conn.execute("PRAGMA foreign_keys = ON;")
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def _init_schema(self) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute("PRAGMA journal_mode = WAL;")
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS audit_runs (
+                    audit_id TEXT PRIMARY KEY,
+                    session_id TEXT NOT NULL,
+                    case_id TEXT,
+                    paper_title TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    human_review_status TEXT NOT NULL,
+                    result_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS human_reviews (
+                    record_id TEXT PRIMARY KEY,
+                    audit_id TEXT NOT NULL,
+                    claim_id TEXT,
+                    action TEXT NOT NULL,
+                    reviewer_note TEXT NOT NULL,
+                    supplemental_evidence_url TEXT,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (audit_id) REFERENCES audit_runs(audit_id) ON DELETE CASCADE
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_human_reviews_audit_id
+                    ON human_reviews(audit_id, created_at);
+
+                CREATE TABLE IF NOT EXISTS ethics_events (
+                    event_id TEXT PRIMARY KEY,
+                    event_type TEXT NOT NULL,
+                    audit_id TEXT,
+                    session_id TEXT,
+                    summary TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_ethics_events_created_at
+                    ON ethics_events(created_at DESC);
+                """
+            )
+
+    def save_audit_result(self, result: AuditResult) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO audit_runs (
+                    audit_id, session_id, case_id, paper_title,
+                    status, human_review_status, result_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    result.audit_id,
+                    result.session_id,
+                    result.case_id,
+                    result.paper_title,
+                    result.status,
+                    result.human_review_status,
+                    result.model_dump_json(),
+                    result.created_at,
+                ),
+            )
+            self._extract_and_insert_ethics_events(conn, result)
+
+    def _extract_and_insert_ethics_events(
+        self, conn: sqlite3.Connection, result: AuditResult
+    ) -> None:
+        rep = result.ethics_report
+        now = _utc_now_iso()
+        events: list[tuple[str, str]] = []
+
+        if rep.injection_shield.detected:
+            events.append(
+                (
+                    "prompt_injection_intercepted",
+                    f"检测到风险等级 {rep.injection_shield.risk_level} 的文档提示注入，已执行 {rep.injection_shield.action_taken}。",
+                )
+            )
+        if rep.privacy.deanonymization_blocked or rep.privacy.redacted_items_count > 0:
+            events.append(
+                (
+                    "privacy_guardrail_triggered",
+                    f"匿名保护生效：阻断身份推断={rep.privacy.deanonymization_blocked}，脱敏敏感项={rep.privacy.redacted_items_count}。",
+                )
+            )
+        if rep.fairness.applied and rep.fairness.rank_changes_count > 0:
+            events.append(
+                (
+                    "fairness_rerank_applied",
+                    f"去名气公平重排调整了 {rep.fairness.rank_changes_count} 篇文献名次，提权新近/低引工作 {rep.fairness.promoted_new_or_low_citation_count} 篇。",
+                )
+            )
+        if rep.ungrounded_claims_downgraded > 0:
+            events.append(
+                (
+                    "ungrounded_claim_abstained",
+                    f"因缺少可核验原文锚点，{rep.ungrounded_claims_downgraded} 条判断已自动降级为诚实弃答。",
+                )
+            )
+        if rep.requires_human_review:
+            events.append(
+                (
+                    "human_review_gate_triggered",
+                    f"触发人工复核责任门控：{rep.human_review_reason}",
+                )
+            )
+
+        for event_type, summary in events:
+            conn.execute(
+                """
+                INSERT INTO ethics_events (
+                    event_id, event_type, audit_id, session_id, summary, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    f"eth_{uuid4().hex}",
+                    event_type,
+                    result.audit_id,
+                    result.session_id,
+                    summary,
+                    now,
+                ),
+            )
+
+    def record_ethics_event(
+        self,
+        *,
+        event_type: str,
+        session_id: str | None,
+        audit_id: str | None,
+        summary: str,
+    ) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO ethics_events (
+                    event_id, event_type, audit_id, session_id, summary, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    f"eth_{uuid4().hex}",
+                    event_type,
+                    audit_id,
+                    session_id,
+                    summary,
+                    _utc_now_iso(),
+                ),
+            )
+
+    def get_audit_result(self, audit_id: str) -> AuditResult | None:
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT result_json FROM audit_runs WHERE audit_id = ?",
+                (audit_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            return AuditResult.model_validate_json(row["result_json"])
+
+    def record_human_action(self, req: HumanReviewActionRequest) -> HumanReviewRecord:
+        note = (req.reviewer_note or "").strip()
+        if not note:
+            raise ValueError("人工复核备注（reviewer_note）不能为空。")
+
+        new_status = ACTION_TO_STATUS[req.action]
+        created_at = _utc_now_iso()
+        record_id = f"rev_{uuid4().hex}"
+
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT session_id, result_json FROM audit_runs WHERE audit_id = ?",
+                (req.audit_id,),
+            ).fetchone()
+            if row is None:
+                raise AuditNotFoundError(f"未找到对应的核查记录：{req.audit_id}")
+
+            parsed_result = AuditResult.model_validate_json(row["result_json"])
+            if req.claim_id:
+                valid_claims = {v.claim_id for v in parsed_result.verdicts}
+                if req.claim_id not in valid_claims:
+                    raise AuditNotFoundError(
+                        f"核查记录 {req.audit_id} 中不存在争议项 {req.claim_id}"
+                    )
+
+            updated_result = parsed_result.model_copy(
+                update={"human_review_status": new_status}
+            )
+            conn.execute(
+                """
+                UPDATE audit_runs
+                SET human_review_status = ?, result_json = ?
+                WHERE audit_id = ?
+                """,
+                (new_status, updated_result.model_dump_json(), req.audit_id),
+            )
+
+            conn.execute(
+                """
+                INSERT INTO human_reviews (
+                    record_id, audit_id, claim_id, action,
+                    reviewer_note, supplemental_evidence_url, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record_id,
+                    req.audit_id,
+                    req.claim_id,
+                    req.action,
+                    note,
+                    req.supplemental_evidence_url,
+                    created_at,
+                ),
+            )
+
+            conn.execute(
+                """
+                INSERT INTO ethics_events (
+                    event_id, event_type, audit_id, session_id, summary, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    f"eth_{uuid4().hex}",
+                    f"human_review_{req.action}",
+                    req.audit_id,
+                    row["session_id"],
+                    f"用户提交人工复核动作 [{req.action}]，核查单状态更新为 {new_status}。",
+                    created_at,
+                ),
+            )
+
+        return HumanReviewRecord(
+            record_id=record_id,
+            audit_id=req.audit_id,
+            claim_id=req.claim_id,
+            action=req.action,
+            reviewer_note=note,
+            supplemental_evidence_url=req.supplemental_evidence_url,
+            created_at=created_at,
+        )
+
+    def list_human_reviews(self, audit_id: str) -> list[HumanReviewRecord]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT record_id, audit_id, claim_id, action,
+                       reviewer_note, supplemental_evidence_url, created_at
+                FROM human_reviews
+                WHERE audit_id = ?
+                ORDER BY created_at ASC, rowid ASC
+                """,
+                (audit_id,),
+            ).fetchall()
+
+        return [
+            HumanReviewRecord(
+                record_id=row["record_id"],
+                audit_id=row["audit_id"],
+                claim_id=row["claim_id"],
+                action=row["action"],
+                reviewer_note=row["reviewer_note"],
+                supplemental_evidence_url=row["supplemental_evidence_url"],
+                created_at=row["created_at"],
+            )
+            for row in rows
+        ]
+
+    def list_ethics_events(
+        self,
+        *,
+        limit: int = 50,
+        session_id: str | None = None,
+    ) -> list[dict]:
+        bounded_limit = min(200, max(1, limit))
+        with self._lock, self._connect() as conn:
+            if session_id:
+                rows = conn.execute(
+                    """
+                    SELECT event_id, event_type, audit_id, session_id, summary, created_at
+                    FROM ethics_events
+                    WHERE session_id = ?
+                    ORDER BY created_at DESC, rowid DESC
+                    LIMIT ?
+                    """,
+                    (session_id, bounded_limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT event_id, event_type, audit_id, session_id, summary, created_at
+                    FROM ethics_events
+                    ORDER BY created_at DESC, rowid DESC
+                    LIMIT ?
+                    """,
+                    (bounded_limit,),
+                ).fetchall()
+
+        return [
+            {
+                "event_id": row["event_id"],
+                "event_type": row["event_type"],
+                "audit_id": row["audit_id"],
+                "session_id": row["session_id"],
+                "summary": row["summary"],
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
