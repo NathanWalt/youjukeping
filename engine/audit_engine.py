@@ -17,6 +17,7 @@ from contracts.schemas import AuditRequest, AuditResult, FairnessRerankReport, S
 from .claim_extractor import Extraction, StudyProfile, extract_claims, passages, profile_from_text, unique
 from .comparability import SemanticMatch, compare_paper
 from .config import EngineConfig, ROOT
+from .deliberation import refine_verdicts
 from .ethics.accountability import accountability
 from .ethics.evidence_locator import SourceText, ground_verdicts
 from .ethics.fairness_reranker import rerank
@@ -25,7 +26,7 @@ from .ethics.privacy_sanitizer import sanitize_privacy
 from .ethics.prompt_injection_shield import shield_documents
 from .llm_client import StructuredClient
 from .retriever import AcademicRetriever, deduplicate, names_work, relevance
-from .synthesis import EvidenceBook, assess_claim, refine_verdicts
+from .synthesis import EvidenceBook, assess_claim
 
 
 STAGES = [
@@ -223,17 +224,28 @@ class EvidenceAuditEngine(EvidenceEngineProtocol):
                         condition_ids.append(book.input_quote("target_paper", title, text[:500]))
                     if len(condition_ids) >= 6:
                         break
-            verdicts = []
+            verdicts, contexts = [], {}
             for index, claim in enumerate(extracted.claims, 1):
                 per_claim = ranked[claim.dispute_type]
-                verdicts.append(assess_claim(index, claim, extracted.profile, title, by_id, per_claim,
-                                             book, condition_ids, matches))
+                verdict, ctx = assess_claim(index, claim, extracted.profile, title, by_id, per_claim,
+                                            book, condition_ids, matches)
+                verdicts.append(verdict)
+                contexts[verdict.claim_id] = ctx
             verdicts, anchors, downgraded = ground_verdicts(verdicts, book.anchors, book.sources,
                                                              ethics.enable_strict_evidence_anchor)
         with stage(6, on_progress):
-            refinement = refine_verdicts(self.client, verdicts, anchors)
+            refinement = refine_verdicts(self.client, verdicts, anchors, contexts, cutoff)
             if refinement:
                 modes.append(refinement.mode)
+                verdicts, anchors, final_downgrades = ground_verdicts(verdicts, anchors, book.sources,
+                                                                       ethics.enable_strict_evidence_anchor)
+                downgraded += final_downgrades
+            supporting = {i for v in verdicts for i in v.supporting_anchor_ids}
+            opposing = {i for v in verdicts for i in v.opposing_anchor_ids}
+            for a in anchors:
+                if a.anchor_id in supporting | opposing:
+                    a.stance = ("neutral" if a.anchor_id in supporting & opposing
+                                else "supporting" if a.anchor_id in supporting else "opposing")
             neutrality = balance(verdicts, anchors, bool(extracted.claims and primary and secondary))
             report = accountability(verdicts, neutrality, fairness, privacy, alert,
                                     len(anchors), downgraded, ethics.enable_human_review_gate)

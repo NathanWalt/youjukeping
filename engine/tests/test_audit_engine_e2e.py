@@ -91,11 +91,12 @@ def test_full_provider_path_blinds_ac_and_enforces_temporal_limits(tmp_path):
         body = json.loads(req.content)
         instruction = body["messages"][0]["content"]
         calls.append(json.loads(body["messages"][1]["content"]))
-        if "maximum_conclusion" in str(calls[-1]):
+        if "submission_cutoff" in calls[-1]:
             assert "citation_count" not in payload and "authors_display" not in payload
             first = calls[-1]["claims"][0]
             value = {"assessments": [{"claim_id": first["claim_id"], "verdict": "supported",
-                "evidence_ids": [first["evidence"][0]["anchor_id"]], "reasoning": "无条件支持",
+                "findings": [{"clause": first["claim"], "basis": "external_work", "stance": "supporting",
+                              "anchor_ids": [first["evidence"][0]["anchor_id"]]}], "reasoning": "无条件支持",
                 "recommendation": "无需修改", "confidence": 1}]}
         else:
             assert "Extract experimental conditions" in instruction
