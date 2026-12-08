@@ -22,6 +22,7 @@ test("real client follows GET routes and encodes case IDs", async () => {
   await api.fetchHealth(); await api.fetchPresetCases(); await api.fetchCaseDetail("a/b");
   assert.deepEqual(calls.map(call => call.url), ["http://backend/api/v1/health", "http://backend/api/v1/cases", "http://backend/api/v1/cases/a%2Fb"]);
   assert.ok(calls.every(call => !call.init.method || call.init.method === "GET"));
+  assert.ok(calls.every(call => call.init.credentials === "include"));
 });
 
 test("real POST stream reports progress and exactly one result", async () => {
@@ -29,6 +30,7 @@ test("real POST stream reports progress and exactly one result", async () => {
   const api = createApiClient({ mode: "real", fetchImpl: async (url, init) => {
     assert.equal(String(url), "http://127.0.0.1:8000/api/v1/audit/stream");
     assert.equal(init?.method, "POST");
+    assert.equal(init?.credentials, "include");
     assert.equal((init?.headers as Record<string, string>).Accept, "text/event-stream");
     return new Response(`event: result\ndata: ${JSON.stringify(demoResults[0])}\n\n`, { headers: { "Content-Type": "text/event-stream" } });
   } });

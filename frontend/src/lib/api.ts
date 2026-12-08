@@ -48,7 +48,7 @@ export function createApiClient(options: ClientOptions = {}) {
     const timeout = AbortSignal.timeout(timeoutMs);
     const activeSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     let response: Response;
-    try { response = await transport(baseUrl + path, { ...init, signal: activeSignal }); }
+    try { response = await transport(baseUrl + path, { ...init, credentials: "include", signal: activeSignal }); }
     catch (error) {
       signal?.throwIfAborted();
       if (timeout.aborted) throw new ApiError("后端请求超时，请检查服务后重试。");
@@ -172,10 +172,10 @@ export function createApiClient(options: ClientOptions = {}) {
           onResult(structuredClone(result));
           return;
         }
-        const timeout = AbortSignal.timeout(options.streamTimeoutMs ?? 180000);
+        const timeout = AbortSignal.timeout(options.streamTimeoutMs ?? 600000);
         const activeSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
         const response = await transport(baseUrl + "/audit/stream", {
-          method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+          method: "POST", credentials: "include", headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
           body: JSON.stringify(payload), signal: activeSignal,
         });
         if (!response.ok) throw new ApiError(`核查请求失败（HTTP ${response.status}）。`, response.status);
