@@ -145,6 +145,42 @@ def valid_finding(finding, verdict, sources, anchors):
     return True
 
 
+def shared_phrase(text):
+    # A narrow test for a literal subclaim in a checked quotation, allowing plural nouns and hyphens.
+    tokens = re.findall(r"[^\W_]+", text.casefold())
+    ignore = {"the", "a", "an", "using", "use", "of", "and", "with"}
+    return " ".join(t.removesuffix("s") if len(t) > 4 and not t.endswith("ss") else t
+                    for t in tokens if t not in ignore)
+
+
+def retain_checked_part(opinion, verdict, sources, anchors):
+    """Keep a literally corroborated subclaim; discard the rejected model explanation in full."""
+    if opinion.verdict != "partially_supported" or verdict.verdict != ABSTAIN or verdict.source != "reviewer_claim":
+        return
+    retained = []
+    for f in opinion.findings:
+        if f.stance != "supporting" or not valid_finding(f, verdict, sources, anchors):
+            continue
+        phrase = shared_phrase(f.clause)
+        if (f.clause == verdict.original_statement or re.match(r"\s*\[\d", f.clause)
+                or EXTERNAL.search(f.clause) or len(phrase) < 8 or (phrase.isascii() and " " not in phrase)):
+            continue
+        # Check the full anchor too: a model-selected subquote could omit a negation or attribution.
+        if any(re.search(r"\b(?:no|not|never|without|except|unlike|cannot|neither|rather than|prior work|previous methods)\b"
+                         r"|未|不采用|而非|不同于", anchors[i].quote, re.IGNORECASE) for i in f.anchor_ids):
+            continue
+        if any(f" {phrase} " in f" {shared_phrase(q)} " for q in f.cited_quotes.values()):
+            retained.append(f)
+    if retained:
+        verdict.verdict = "partially_supported"
+        verdict.supporting_anchor_ids = unique(i for f in retained for i in f.anchor_ids)
+        verdict.opposing_anchor_ids = []
+        verdict.confidence = min(opinion.confidence, 0.75)
+        verdict.reasoning = "可独立核对的部分为" + "、".join(
+            f"「{f.clause}」（{', '.join(f.anchor_ids)}）" for f in retained) + "。其余部分仍缺少可核验依据。"
+        verdict.recommendation = "请逐项核对所列摘录，并补充其余比较或优先权主张所需的原始材料。"
+
+
 def apply_assessment(opinion, verdict, sources, anchors):
     if any(not valid_finding(f, verdict, sources, anchors) for f in opinion.findings):
         return "提议使用的子句、引文来源或证据方向未通过核验。"
@@ -248,5 +284,7 @@ resolve a facet, abstain with no findings.""",
     for opinion in checked.value.assessments:
         previous = recheck.pop(opinion.claim_id, None)
         if previous and opinion.verdict in {previous[0], "partially_supported", ABSTAIN}:
-            apply_assessment(opinion, by_id[opinion.claim_id], contexts[opinion.claim_id], evidence)
+            item, ctx = by_id[opinion.claim_id], contexts[opinion.claim_id]
+            if apply_assessment(opinion, item, ctx, evidence):
+                retain_checked_part(opinion, item, ctx, evidence)
     return [result, checked]

@@ -143,3 +143,44 @@ def test_partial_recovery_requires_an_independently_verified_clause_and_excerpt(
         assert next(a for a in result.evidence_anchors if a.anchor_id == v.supporting_anchor_ids[0]).quote == paper
     else:
         assert v.verdict == ABSTAIN and not v.supporting_anchor_ids
+
+
+@pytest.mark.parametrize(("paper", "label"), [
+    ("The encoder uses spatial filters at each layer.", "partially_supported"),
+    ("The encoder never uses spatial filters at each layer.", ABSTAIN),
+])
+def test_checked_independent_subclaim_survives_unverifiable_priority(tmp_path, paper, label):
+    review = "The authors claim the first system using spatial filters."
+    def assess(c):
+        anchor = c["evidence"][0]["anchor_id"]
+        item = opinion(c, "partially_supported", "supporting", [anchor], clause="using spatial filters")
+        item["findings"].append({"clause": "the first system", "basis": "external_work", "stance": "opposing",
+                                 "anchor_ids": [anchor]})
+        if "verification_issue" in c:
+            for f in item["findings"]:
+                f["cited_quotes"] = {anchor: "spatial filters at each layer"}
+        return item
+    v, _, _ = online_audit(tmp_path, paper, review, assess, "citation_dispute")
+    assert v.verdict == label
+    if label != ABSTAIN:
+        assert "using spatial filters" in v.reasoning and not v.opposing_anchor_ids
+
+
+def test_one_concurrent_work_cannot_discredit_a_separate_unresolved_comparison():
+    from engine.claim_extractor import DisputedClaim
+    from engine.ethics.evidence_locator import SourceText
+    from engine.synthesis import EvidenceBook, assess_claim
+
+    title = "Target paper"
+    raw = "Task: robot navigation."
+    profile = StudyProfile(tasks=["robot navigation"])
+    review = 'Please compare with "Navigation First" and "Navigation Second".'
+    works = {}
+    for name, date in (("Navigation First", "2022-03-01"), ("Navigation Second", "2024-09-01")):
+        works[name] = Literature(paper_id=name, title=name, published_date=date, url=f"https://example.org/{name}",
+                                 source="public", profile=profile, passages=[Passage(text="We study robot navigation.")])
+    claim = DisputedClaim(source="reviewer_claim", dispute_type="missing_baseline", quote=review, targets=list(works))
+    book = EvidenceBook(sources={("target_paper", title): SourceText(raw, raw)})
+    ranked = [compare_paper(profile, p, "2024-10-01") for p in works.values()]
+    verdict, _ = assess_claim(1, claim, profile, title, works, ranked, book, [], {})
+    assert verdict.verdict == ABSTAIN

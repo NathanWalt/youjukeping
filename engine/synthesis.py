@@ -146,6 +146,10 @@ def assess_claim(index: int, claim: DisputedClaim, profile: StudyProfile, title:
     book.input_quote(source, title if source == "target_paper" else "审稿意见", claim.quote)
     demands = claim.targets if claim.source == "reviewer_claim" and (
         WORK_DEMAND.search(claim.quote) or EXTERNAL.search(claim.quote)) else []
+    # Generic families remain search terms. They do not identify a particular paper to resolve.
+    demands = [t for t in demands if not (t[:1].islower() and
+               re.search(r"\b(?:models|methods|baselines|approaches|architectures|systems)$", t)
+               and not re.search(rf'["“《]{re.escape(t)}["”》]|\[\d+\*?\]\s*{re.escape(t)}', claim.quote))]
     ctx = ClaimSources(targets=demands, primary=submission_evidence(claim, book.sources["target_paper", title].safe, title, book))
     identified, ctx.unresolved_targets = resolve_requested_works(demands, ranked, papers)
     missing = bool(ctx.unresolved_targets)
@@ -154,6 +158,7 @@ def assess_claim(index: int, claim: DisputedClaim, profile: StudyProfile, title:
     ):
         missing = True
     supporting, opposing, compared = [], [], []
+    unjudged = set()
     examples = {}
     for candidate in ranked:
         paper = papers[candidate.paper_id]
@@ -162,6 +167,8 @@ def assess_claim(index: int, claim: DisputedClaim, profile: StudyProfile, title:
         candidate = candidate.model_copy(deep=True)
         included = any(names_work(b, paper) for b in profile.baselines)
         stance = stance_for(claim, candidate, included, bool(profile.baselines))
+        if stance == "neutral":
+            unjudged.add(candidate.paper_id)
         ids = book.literature_quotes(paper, stance)
         if stance != "neutral" or (candidate.is_prior_to_cutoff and (
                 demands or candidate.dimensions[1].status == "comparable")):
@@ -194,6 +201,8 @@ def assess_claim(index: int, claim: DisputedClaim, profile: StudyProfile, title:
         compared.append(candidate)
     if claim.source == "reviewer_claim" and not demands and not supporting:
         missing = True
+    if len(demands) > 1 and unjudged & identified:
+        missing = True
     verdict, confidence, reasoning, recommendation = summarize(claim, supporting, opposing, missing)
     direct = reported_result(claim, ctx, book.anchors) if verdict == ABSTAIN and not opposing else None
     if direct:
@@ -205,6 +214,8 @@ def assess_claim(index: int, claim: DisputedClaim, profile: StudyProfile, title:
         reasoning += " ".join(examples.values())
     elif ctx.unresolved_targets:
         reasoning = "缺少以下指定工作的可核验原文：" + "、".join(ctx.unresolved_targets) + "。"
+    elif missing and len(demands) > 1 and unjudged:
+        reasoning = "部分指定工作已有依据，其余工作的可比性仍待核实，无法据此判定整项要求。"
     elif not compared and not ctx.primary:
         reasoning = "没有取得可核验的候选文献或与该意见对应的论文段落。"
     elif not supporting and not opposing:
