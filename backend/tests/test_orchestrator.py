@@ -28,10 +28,10 @@ def test_orchestrator_runs_real_engine_with_6_stage_progress(tmp_path: Path) -> 
 
     events: list[SSEProgressEvent] = []
     result = orchestrator.run_audit(
-        AuditRequest(case_id="case_01_missing_baseline"),
+        AuditRequest(case_id="case_01_dreamdistribution_overclaim"),
         on_progress=events.append,
     )
-    assert result.case_id == "case_01_missing_baseline"
+    assert result.case_id == "case_01_dreamdistribution_overclaim"
     assert result.status == "completed"
     assert len(result.verdicts) >= 1
     assert [e.step_index for e in events if e.status == "completed"] == [1, 2, 3, 4, 5, 6]

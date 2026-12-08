@@ -39,7 +39,7 @@ youjukeping/
 ├── backend/                  # FastAPI REST/SSE 后端服务、PyMuPDF 解析脱敏、会话沙箱销毁、编排器与审计持久化
 ├── engine/                   # 核心核查 Agent 引擎（主张提取、学术检索、时间锁与四维可比性、六维伦理护栏算法）
 ├── data_pipeline/            # ICLR 2025 OpenReview 公开论文、评审与 AC Meta-review 采集清洗管线
-├── data/cases/               # 精选公开实测案例（遗漏基线、引用争议、提示注入拦截）与 30 条评测子集
+├── data/cases/               # 3 个 OpenReview 公开可见真实 ICLR 2025 预置案例与 30 条评测子集
 ├── frontend/                 # Next.js + Tailwind 交互式双栏证据核验工作台与伦理可视化面板
 ├── evaluation/               # Vanilla LLM vs 完整 Agent 的 AC 参考判断一致率自动评测脚本与结果
 └── scripts/                  # 一键本地启动脚本 (scripts/start_demo.sh)

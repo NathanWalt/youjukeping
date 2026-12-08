@@ -363,12 +363,12 @@ def test_optional_claim_correction_honored_and_trimmed_inputs_accepted(
     padded_resp = real_client.post(
         "/api/v1/audit/run",
         json={
-            "case_id": "  case_01_missing_baseline  ",
+            "case_id": "  case_01_dreamdistribution_overclaim  ",
             "submission_cutoff_date": " 2024-10-01 ",
         },
     )
     assert padded_resp.status_code == 200
-    assert padded_resp.json()["case_id"] == "case_01_missing_baseline"
+    assert padded_resp.json()["case_id"] == "case_01_dreamdistribution_overclaim"
 
     # Mixed mandatory + optional review aggregation
     app = create_app(config=cfg, engine=_MixedMandatoryAndOptionalEngine())
@@ -414,7 +414,9 @@ def test_optional_claim_correction_honored_and_trimmed_inputs_accepted(
 def test_fallback_stub_loads_on_disk_preset_excludes_directives_and_verifies_spans(
     tmp_path: Path,
 ) -> None:
+    synthetic_cases = Path(__file__).resolve().parents[2] / "engine" / "tests" / "fixtures" / "cases"
     cfg = BackendConfig(
+        cases_dir=synthetic_cases,
         runtime_sandbox_dir=tmp_path / "runtime",
         audit_db_path=tmp_path / "runtime" / "audit.db",
     )

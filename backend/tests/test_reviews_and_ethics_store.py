@@ -12,7 +12,9 @@ from backend.app.main import create_app
 
 def test_human_review_lifecycle_and_ethics_event_logging(tmp_path: Path) -> None:
     runtime_dir = tmp_path / "runtime"
+    synthetic_cases = Path(__file__).resolve().parents[2] / "engine" / "tests" / "fixtures" / "cases"
     cfg = BackendConfig(
+        cases_dir=synthetic_cases,
         runtime_sandbox_dir=runtime_dir,
         audit_db_path=runtime_dir / "audit.db",
     )
@@ -84,7 +86,7 @@ def test_human_review_rejects_unknown_audit_and_blank_note(tmp_path: Path) -> No
     )
     assert missing.status_code == 404
 
-    audit_resp = client.post("/api/v1/audit/run", json={"case_id": "case_01_missing_baseline"})
+    audit_resp = client.post("/api/v1/audit/run", json={"case_id": "case_01_dreamdistribution_overclaim"})
     audit_id = audit_resp.json()["audit_id"]
 
     blank = client.post(

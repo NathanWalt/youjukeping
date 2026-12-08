@@ -108,7 +108,7 @@ async def get_preset_case_detail(case_id: str, request: Request) -> PresetCaseDe
         resolved = await anyio.to_thread.run_sync(
             lambda: resolve_preset_case(cfg.cases_dir, case_id)
         )
-        return resolved.detail
+        return resolved.detail.model_copy(update={"ac_reference_note": None})
     except CaseCatalogError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 

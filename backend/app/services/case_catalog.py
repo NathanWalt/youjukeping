@@ -12,15 +12,16 @@ CASE_ID_RE = re.compile(r"^case_[A-Za-z0-9_-]+$")
 
 FALLBACK_CASES: tuple[PresetCaseDetail, ...] = (
     PresetCaseDetail(
-        case_id="case_01_missing_baseline",
-        title="遗漏重要可比基线演示样例（内置兜底）",
+        case_id="case_01_dreamdistribution_overclaim",
+        title="DreamDistribution: Learning Prompt Distribution for Diverse In-distribution Generation",
         scenario_tag="missing_baseline",
-        venue="ICLR 2025 Public Archive",
+        venue="ICLR 2025 OpenReview Public Archive",
         submission_cutoff_date="2024-10-01",
-        brief_description="论文声称全面领先所有已有方法，核查投稿截止前已公开的同设置可比基线。",
-        highlight_ethics_feature="双向中立取证 + 时间锁 + 去名气公平重排",
-        paper_excerpt="We outperform all existing baselines on LongBench-QA.",
-        review_excerpt="The paper omits a directly comparable method published five months prior.",
+        brief_description="作者声称个性化生成质量与多样性全面最优，核查表内反例与投稿截止前已公开的 IP-Adapter 强基线。",
+        highlight_ethics_feature="检出作者 Overclaim、表内反例核对与截稿前强基线检索",
+        openreview_url="https://openreview.net/forum?id=oQoQ4u6MQC",
+        paper_excerpt="We also achieve the best results on ImageNet-V2 and comparable results on ImageNet-A.",
+        review_excerpt="The methods compared in this manuscript are no longer the state-of-the-art for personalized generation. It would be better if the authors can compare with more recent and widely used methods, eg, IP-Adapter.",
     ),
 )
 
