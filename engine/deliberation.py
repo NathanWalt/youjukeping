@@ -45,7 +45,8 @@ UNIVERSAL_PAPER_CLAIM = re.compile(
 )
 EMPIRICAL_CUE = re.compile(
     r"\b(?:table\s+\d+|fig(?:ure)?\.?\s+\d+|\d+\.\d+%?|ablation|baseline[s]?|protocol|however|"
-    r"limitation[s]?|without|reproduc\w*|omit\w*|exclude[ds]?|split[s]?)\b|实验|表\s*\d+|消融|局限|基线",
+    r"limitation[s]?|without|reproduc\w*|omit\w*|exclude[ds]?|split[s]?|negativ\w*|degrad\w*|worse|inferior)\b"
+    r"|实验|表\s*\d+|消融|局限|基线",
     re.IGNORECASE,
 )
 
@@ -68,7 +69,8 @@ _QUERY_STOPWORDS = {
     "this", "that", "these", "those", "it", "its", "as", "at", "from", "or",
     "so", "may", "can", "will", "would", "should", "have", "has", "had",
     "we", "our", "they", "their", "using", "use", "used", "such", "like",
-    "also", "only", "more", "however", "earlier", "section", "work", "paper",
+    "also", "only", "more", "however", "earlier", "mentioned", "always",
+    "section", "work", "paper",
 }
 
 
@@ -86,6 +88,33 @@ def _is_self_quote(claim_quote: str, candidate_text: str) -> bool:
         resolve_verbatim_span(claim_quote, candidate_text) is not None
         or resolve_verbatim_span(candidate_text, claim_quote) is not None
     )
+
+
+_EXPLICIT_SECTION_REF_RE = re.compile(
+    r"(?:(?:\bin|\bfrom|\bearlier in|\bsee|\bunder)\s+(?:the\s+)?"
+    r"(related\s+works?|introduction|preliminar(?:y|ies)|method(?:s|ology)?|experiments?|results?|"
+    r"ablations?|limitations?|discussion|appendix|conclusions?)(?:\s+section)?\b"
+    r"|\b(related\s+works?|introduction|preliminar(?:y|ies)|method(?:s|ology)?|experiments?|results?|"
+    r"ablations?|limitations?|discussion|appendix|conclusions?)\s+section\b"
+    r"|(?:在|见|如)(相关工作|引言|方法|实验|结果|消融|局限性?|讨论|附录|结论)(?:部分|章节|一节)?|"
+    r"(相关工作|引言|方法|实验|结果|消融|局限性?|讨论|附录|结论)(?:部分|章节|一节))",
+    re.IGNORECASE,
+)
+
+
+def _extract_requested_sections(quote: str) -> set[str]:
+    found: set[str] = set()
+    for groups in _EXPLICIT_SECTION_REF_RE.findall(quote):
+        raw = next((g for g in groups if g), "")
+        if not raw:
+            continue
+        token = raw.casefold().split()[0]
+        for root in ("related", "preliminar", "method", "experiment", "result", "ablation", "limitation", "conclusion"):
+            if token.startswith(root):
+                token = root
+                break
+        found.add(token)
+    return found
 
 
 def submission_evidence(claim, paper, title, book):
@@ -109,7 +138,7 @@ def submission_evidence(claim, paper, title, book):
     total_docs = max(1, len(all_term_sets))
     frequency = {term: sum(term in ts for ts in all_term_sets) for term in query}
 
-    # Select up to 4 verbatim table blocks scored by log-IDF term overlap across the full paper.
+    # Select up to 6 verbatim table blocks scored by log-IDF term overlap across the full paper.
     selected_tables: list[str] = []
     if tables:
         table_scores = []
@@ -123,6 +152,8 @@ def submission_evidence(claim, paper, title, book):
             tb for neg_score, _, tb in sorted(table_scores)[:6]
             if -neg_score >= 1.4
         ]
+
+    requested_sections = _extract_requested_sections(claim.quote)
 
     norm_tables = [" ".join(tb.split()) for tb in selected_tables]
     filtered_raw = [(text, sec) for text, sec in raw_items if not any(" ".join(text.split()) in ntb for ntb in norm_tables)]
@@ -138,8 +169,25 @@ def submission_evidence(claim, paper, title, book):
                 if re.search(r"experiment|result|ablation|related|limitation|discussion|appendix|实验|结果|消融|局限|附录", sec, re.I):
                     idf_score += 0.8 if is_paper else 0.5
             scores.append(idf_score)
-        best = sorted(range(len(filtered_raw)), key=lambda i: -scores[i])[:prose_cap]
-        prose_texts = [filtered_raw[i][0] for i in sorted(best) if scores[i] > 0]
+
+        reserved_indices: list[int] = []
+        if requested_sections:
+            sec_candidates = []
+            for i, (text, sec) in enumerate(filtered_raw):
+                sec_f = (sec or "").casefold()
+                if sec_f and any(rs in sec_f for rs in requested_sections) and len(text) >= 24:
+                    sec_score = scores[i] + (1.2 if EMPIRICAL_CUE.search(text) else 0.2)
+                    sec_candidates.append((-sec_score, i))
+            reserved_indices = [i for _, i in sorted(sec_candidates)[:2]]
+
+        reserved_set = set(reserved_indices)
+        rem_cap = max(0, prose_cap - len(reserved_indices))
+        rem_best = [
+            i for i in sorted(range(len(filtered_raw)), key=lambda i: -scores[i])
+            if i not in reserved_set and scores[i] > 0
+        ][:rem_cap]
+        chosen_indices = sorted([*reserved_indices, *rem_best])
+        prose_texts = [filtered_raw[i][0] for i in chosen_indices]
     else:
         prose_texts = [text for text, _ in filtered_raw]
     combined = [*selected_tables, *prose_texts]
@@ -372,6 +420,8 @@ def apply_assessment(opinion, verdict, sources, anchors, sent_ids: set[str] | No
             allowed.add("partially_supported")
         if label not in allowed:
             return "提议与已核验的文献条件冲突。"
+        if verdict.opposing_anchor_ids and not opposing:
+            return "提议遗漏了已核验的反向文献条件。"
     else:
         ext_supporting_ids = unique(
             i
@@ -468,7 +518,8 @@ def refine_verdicts(client, verdicts, anchors, contexts, cutoff):
         {"submission_cutoff": cutoff, "claims": payload},
         Assessments,
         lambda: Assessments(assessments=[]),
-        thinking="disabled",
+        thinking="enabled",
+        reasoning_effort="medium",
     )
     by_id = {v.claim_id: v for v in verdicts}
     inputs = {p["claim_id"]: p for p in payload}
@@ -511,7 +562,8 @@ resolve any material facet, select unsubstantiated, supply the specific evidence
         {"submission_cutoff": cutoff, "claims": [entry for _, entry in recheck.values()]},
         CheckedAssessments,
         lambda: CheckedAssessments(assessments=[]),
-        thinking="disabled",
+        thinking="enabled",
+        reasoning_effort="low",
     )
     counts = Counter(opinion.claim_id for opinion in checked.value.assessments)
     for opinion in checked.value.assessments:

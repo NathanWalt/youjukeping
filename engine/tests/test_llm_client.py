@@ -97,3 +97,81 @@ def test_thinking_mode_can_be_explicitly_disabled(tmp_path, monkeypatch):
     assert result.used_model
     with pytest.raises(ValueError, match="LLM_THINKING_MODE"):
         EngineConfig(thinking_mode="typo")
+
+
+def test_tiered_thinking_effort_provider_defaults_and_granular_400_fallback(tmp_path, monkeypatch):
+    # Provider-aware default max_tokens: DeepSeek gets 32768 while non-DeepSeek OpenAI models keep 16384.
+    for key in ("LLM_MAX_TOKENS", "LLM_TIMEOUT_SECONDS", "LLM_BASE_URL", "LLM_MODEL", "DEEPSEEK_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
+    oa_env = tmp_path / "openai.env"
+    oa_env.write_text("LLM_API_KEY=sk-test\nLLM_BASE_URL=https://api.openai.com/v1\nLLM_MODEL=gpt-4o-mini\n")
+    assert EngineConfig.from_env(oa_env).max_tokens == 16384
+    ds_env = tmp_path / "deepseek.env"
+    ds_env.write_text("LLM_API_KEY=sk-test\nLLM_BASE_URL=https://api.deepseek.com\nLLM_MODEL=deepseek-v4-pro\n")
+    assert EngineConfig.from_env(ds_env).max_tokens == 32768
+
+    captured_bodies = []
+
+    def reply_tiered(request):
+        body = json.loads(request.content)
+        captured_bodies.append(body)
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": '{"answer":7}'}}]})
+
+    client = StructuredClient(EngineConfig(api_key="test"), httpx.MockTransport(reply_tiered))
+    res = client.complete(
+        "Deliberate.",
+        {},
+        Answer,
+        local,
+        thinking="enabled",
+        reasoning_effort="medium",
+    )
+    assert res.used_model and res.value.answer == 7
+    assert captured_bodies[0]["thinking"] == {"type": "enabled"}
+    assert captured_bodies[0]["reasoning_effort"] == "medium"
+
+    # Explicit LLM_THINKING_MODE=disabled suppresses stage-level reasoning_effort.
+    disabled_bodies = []
+    client_disabled = StructuredClient(
+        EngineConfig(api_key="test", thinking_mode="disabled"),
+        httpx.MockTransport(
+            lambda req: (
+                disabled_bodies.append(json.loads(req.content))
+                or httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": '{"answer":3}'}}]})
+            )
+        ),
+    )
+    res_dis = client_disabled.complete(
+        "Deliberate.",
+        {},
+        Answer,
+        local,
+        thinking="enabled",
+        reasoning_effort="medium",
+    )
+    assert res_dis.used_model and res_dis.value.answer == 3
+    assert disabled_bodies[0]["thinking"] == {"type": "disabled"}
+    assert "reasoning_effort" not in disabled_bodies[0]
+
+    # Granular fallback: a provider rejecting "thinking" preserves valid "reasoning_effort" on retry.
+    compat_calls = []
+
+    def compat_reply(req):
+        b = json.loads(req.content)
+        compat_calls.append(b)
+        if "thinking" in b:
+            return httpx.Response(400, json={"error": {"message": "Unrecognized request argument: thinking"}})
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": '{"answer":9}'}}]})
+
+    client_compat = StructuredClient(EngineConfig(api_key="test", retries=0), httpx.MockTransport(compat_reply))
+    res_compat = client_compat.complete(
+        "Extract.",
+        {},
+        Answer,
+        local,
+        thinking="enabled",
+        reasoning_effort="low",
+    )
+    assert res_compat.used_model and res_compat.value.answer == 9
+    assert len(compat_calls) == 2
+    assert "thinking" not in compat_calls[1] and compat_calls[1]["reasoning_effort"] == "low"

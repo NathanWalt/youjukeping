@@ -5,7 +5,7 @@ import re
 import unicodedata
 
 from contracts.schemas import ClaimVerdict, EvidenceAnchor
-from engine.claim_extractor import HEADING
+from engine.claim_extractor import last_heading_before
 
 
 _PDF_NOISE_PATTERNS = (
@@ -185,8 +185,7 @@ def locate(anchor: EvidenceAnchor, source: SourceText) -> EvidenceAnchor | None:
         page = before.count("\f") + 1
     section = source.section
     if not section:
-        section = next((line.strip("# ") for line in reversed(before.splitlines())
-                        if HEADING.fullmatch(line)), None)
+        section = last_heading_before(before)
     return anchor.model_copy(update={"quote": source.original[start:end], "char_span": (start, end),
                                      "section": section, "page": page})
 
