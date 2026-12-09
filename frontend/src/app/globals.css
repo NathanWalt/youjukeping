@@ -474,3 +474,9 @@ h3 { font-size: 16px; font-weight: 600; }
 .transparency-boundaries li, .transparency-boundaries p { font-size: 14px; color: #675c48; margin-top: 10px; }
 @media (max-width: 900px) { .transparency-steps, .transparency-guards, .transparency-record { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .transparency-panel { padding: 18px; } .transparency-panel>.panel-header, .transparency-heading { align-items: flex-start; flex-direction: column; } .transparency-steps, .transparency-record, .transparency-counts, .transparency-columns, .transparency-guards { grid-template-columns: minmax(0, 1fr); } .transparency-columns { gap: 0; } }
+
+.execution-mode-field { margin-top: 20px; }
+.execution-mode-field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+.execution-mode-field select { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 7px; background: white; color: var(--ink); font: inherit; }
+.execution-mode-field select:disabled { opacity: .6; }
+.execution-mode-field select:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }

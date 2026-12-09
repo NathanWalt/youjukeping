@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 import re
 import secrets
@@ -52,20 +52,33 @@ class AuditOrchestrator:
 
     def _build_active_engine(
         self,
+        *,
+        thinking_mode: Literal["disabled"] | None = None,
     ) -> tuple[EvidenceEngineProtocol, Literal["real", "fallback_stub"], bool, str]:
         if self._injected_engine is not None:
+            injected = self._injected_engine
+            if thinking_mode is not None and not isinstance(injected, FallbackStubEngine):
+                from engine import EvidenceAuditEngine
+
+                if not isinstance(injected, EvidenceAuditEngine):
+                    raise AuditInputError("当前引擎不支持请求级关闭思考。", status_code=422)
+                injected = EvidenceAuditEngine(
+                    config=replace(injected.config, thinking_mode=thinking_mode),
+                    transport=injected.client.transport,
+                    cases_dir=injected.cases_dir,
+                )
             mode: Literal["real", "fallback_stub"] = (
-                "fallback_stub"
-                if isinstance(self._injected_engine, FallbackStubEngine)
-                else "real"
+                "fallback_stub" if isinstance(injected, FallbackStubEngine) else "real"
             )
-            return self._injected_engine, mode, False, "injected-engine"
+            return injected, mode, False, "injected-engine"
 
         try:
             from engine import EvidenceAuditEngine
             from engine.config import EngineConfig
 
             eng_cfg = EngineConfig.from_env(env_file=self.config.env_file)
+            if thinking_mode is not None:
+                eng_cfg = replace(eng_cfg, thinking_mode=thinking_mode)
             real_engine = EvidenceAuditEngine(
                 config=eng_cfg,
                 cases_dir=self.config.cases_dir,
@@ -210,8 +223,10 @@ class AuditOrchestrator:
         self,
         plan: PreparedAuditPlan,
         on_progress: Optional[ProgressCallback] = None,
+        *,
+        thinking_mode: Literal["disabled"] | None = None,
     ) -> AuditResult:
-        engine_instance, _, _, _ = self._build_active_engine()
+        engine_instance, _, _, _ = self._build_active_engine(thinking_mode=thinking_mode)
         try:
             result = engine_instance.run_audit(
                 plan.engine_request, on_progress=on_progress

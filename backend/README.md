@@ -49,3 +49,14 @@ PYTHONPATH=. .venv/bin/uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```bash
 PYTHONPATH=. .venv/bin/pytest backend/tests -q
 ```
+
+
+## 请求级快速核查
+
+`POST /api/v1/audit/run` 和 `POST /api/v1/audit/stream` 支持可选请求头 `X-Audit-Mode`，取值为 `standard`（默认）或 `fast`。非法值在执行前返回 422。
+
+快速模式为本次真实引擎实例复制配置并设置 `thinking_mode="disabled"`；不会修改进程环境、`.env` 或其他请求使用的配置。标准模式保留服务端原有设置。真实引擎被注入用于测试时也会创建独立配置；没有模型调用的桩引擎仍保持离线行为。
+
+请求正文继续使用原有共享 `AuditRequest`。SSE 响应以 `X-Audit-Mode` 确认接受的模式，CORS 已开放读取该响应头；旧前端不带请求头时行为不变。前端快速模式要求获得确认，更新后应重启后端。
+
+回归测试通过模拟模型传输检查实际请求中的 `thinking=disabled` 和缺省思考参数，不调用付费模型，并覆盖快速/标准并发隔离。

@@ -17,6 +17,7 @@ test("transparency follows the current audit and review, clears changed material
   const previousFetch = globalThis.fetch; const previousMode = process.env.NEXT_PUBLIC_USE_MOCK;
   process.env.NEXT_PUBLIC_USE_MOCK = "false";
   const requests: string[] = []; const reviews: HumanReviewRecord[] = [];
+  const auditModes: string[] = [];
   let releaseAudit!: (response: Response) => void;
   const result = structuredClone(demoResults[0]); result.model_name = "test-model-real";
   globalThis.fetch = async (input, init) => {
@@ -25,7 +26,10 @@ test("transparency follows the current audit and review, clears changed material
     if (path.endsWith("/health")) return Response.json({ status: "ok", engine_mode: "real", version: "test" });
     if (path.endsWith("/cases")) return Response.json(demoCases.map(caseSummary));
     if (path.includes("/cases/")) return Response.json({ ...demoCases[0], openreview_url: "https://openreview.net/forum?id=public-case" });
-    if (path.endsWith("/audit/stream")) return new Promise<Response>(resolve => { releaseAudit = resolve; });
+    if (path.endsWith("/audit/stream")) {
+      auditModes.push((init!.headers as Record<string, string>)["X-Audit-Mode"] || "standard");
+      return new Promise<Response>(resolve => { releaseAudit = resolve; });
+    }
     if (path.endsWith("/history")) return Response.json(reviews);
     if (path.endsWith("/reviews/human-action")) {
       const payload = JSON.parse(init!.body as string);
@@ -54,13 +58,20 @@ test("transparency follows the current audit and review, clears changed material
     assert.ok(container.querySelector('.transparency-source-link[href="https://openreview.net/forum?id=public-case"]'));
     assert.doesNotMatch(container.textContent!, /刷新评测摘要|Vanilla LLM|Full Agent/);
     await click(button("返回核查工作台"));
-    await click(button("开始核查"));
+    const speed = container.querySelector<HTMLSelectElement>("#execution-mode")!;
+    assert.equal(speed.value, "standard");
+    await act(async () => { speed.value = "fast"; speed.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
+    assert.match(container.querySelector(".execution-mode-field")!.textContent!, /关闭模型思考/);
+    await click(button("开始快速核查"));
+    assert.equal(speed.disabled, true);
+    assert.deepEqual(auditModes, ["fast"]);
     await click(button("方法与透明度"));
     assert.match(container.querySelector(".transparency-empty")!.textContent!, /正在进行/);
     assert.equal(container.querySelector(".transparency-counts"), null);
-    await act(async () => releaseAudit(new Response(`event: result\ndata: ${JSON.stringify(result)}\n\n`, { headers: { "Content-Type": "text/event-stream" } })));
+    await act(async () => releaseAudit(new Response(`event: result\ndata: ${JSON.stringify(result)}\n\n`, { headers: { "Content-Type": "text/event-stream", "X-Audit-Mode": "fast" } })));
     await waitFor(() => !!container.querySelector(".transparency-record"));
     assert.match(container.querySelector(".transparency-record")!.textContent!, /test-model-real/);
+    assert.match(container.querySelector(".transparency-record")!.textContent!, /快速核查 · 请求关闭思考/);
     assert.equal(container.querySelector(".transparency-counts strong")!.textContent, String(result.verdicts.length));
     await click(button("返回核查工作台"));
     await waitFor(() => !(container.querySelector(".human-review-gate fieldset") as HTMLFieldSetElement).disabled);
@@ -73,6 +84,13 @@ test("transparency follows the current audit and review, clears changed material
     await waitFor(() => reviews.length === 1 && !button("方法与透明度").disabled);
     await click(button("方法与透明度"));
     assert.match(container.querySelector(".transparency-record")!.textContent!, /已人工采纳/);
+    await click(button("返回核查工作台"));
+    const completedSpeed = container.querySelector<HTMLSelectElement>("#execution-mode")!;
+    await waitFor(() => !completedSpeed.disabled);
+    await act(async () => { completedSpeed.value = "standard"; completedSpeed.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
+    assert.equal(container.querySelector(".result-summary"), null);
+    await click(button("方法与透明度"));
+    assert.equal(container.querySelector(".transparency-record"), null);
     await click(button("返回核查工作台"));
     const title = container.querySelector("#paper-title")!;
     await act(async () => {

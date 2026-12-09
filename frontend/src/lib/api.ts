@@ -8,6 +8,7 @@ import { validateBenchmarkSummary } from "./benchmark";
 import { consumeAuditStream } from "./sse";
 
 export type ApiMode = "real" | "mock";
+export type AuditExecutionMode = "standard" | "fast";
 export interface HealthResponse { status: string; engine_mode: "real" | "fallback_stub"; version: string }
 // HealthResponse is defined in openapi_routes.md rather than types.ts.
 export interface UploadResponse {
@@ -148,6 +149,7 @@ export function createApiClient(options: ClientOptions = {}) {
       onResult: (result: AuditResult) => void,
       onError: (error: Error) => void,
       signal?: AbortSignal,
+      executionMode: AuditExecutionMode = "standard",
     ): Promise<void> {
       try {
         signal?.throwIfAborted();
@@ -185,10 +187,14 @@ export function createApiClient(options: ClientOptions = {}) {
         const activeSignal = signal ? AbortSignal.any([signal, idleController.signal]) : idleController.signal;
         try {
           const response = await transport(baseUrl + "/audit/stream", {
-            method: "POST", credentials: "include", headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+            method: "POST", credentials: "include", headers: { "Content-Type": "application/json", Accept: "text/event-stream", ...(executionMode === "fast" ? { "X-Audit-Mode": "fast" } : {}) },
             body: JSON.stringify(payload), signal: activeSignal,
           });
           if (!response.ok) throw new ApiError(`核查请求失败（HTTP ${response.status}）。`, response.status);
+          if (executionMode === "fast" && response.headers.get("X-Audit-Mode") !== "fast") {
+            await response.body?.cancel();
+            throw new ApiError("后端未确认快速核查模式，请更新并重启后端后重试。");
+          }
           resetIdleTimer();
           await consumeAuditStream(response, { onProgress, onResult }, activeSignal, resetIdleTimer);
         } finally {

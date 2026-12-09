@@ -49,7 +49,7 @@ test("current audit uses returned counts and review status while keeping model s
   assert.deepEqual([...document.querySelectorAll(".transparency-counts strong")].map(x => x.textContent), ["3", "2", "1"]);
   assert.deepEqual([...document.querySelectorAll(".transparency-verdicts strong")].map(x => x.textContent), ["1", "1", "1", "0"]);
   assert.match(document.body.textContent!, /定位不等于引文支持结论/);
-  assert.match(document.body.textContent!, /运行参数和 token 用量未随当前结果返回/);
+  assert.match(document.body.textContent!, /实际运行参数和 token 用量未随结果返回/);
   assert.doesNotMatch(document.body.textContent!, /32768|300 秒|总体准确率为/);
   assert.equal(document.querySelectorAll(".transparency-guards article").length, 6);
 });
