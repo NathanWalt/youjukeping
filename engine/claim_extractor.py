@@ -108,10 +108,10 @@ _NON_APPENDIX_NOUNS = (
 )
 APPENDIX_HEADING = re.compile(
     rf"(?m)^\s*(?:#{{1,6}}\s*)?(?:(?i:(?:Appendix|Supplementary(?:\s+Material)?)\b[^\n]{{0,80}})|"
-    rf"[A-Z]\.\d+(?:[ \t]+|[ \t]*\r?\n[ \t]*)[A-Z][^\n.;]{{2,72}}|"
-    rf"[A-Z](?:\.\d+)?(?:[ \t]+|[ \t]*\r?\n[ \t]*)[A-Z]{{2,}}[A-Z0-9 ,:/()-]{{2,70}}|"
+    rf"[A-Z](?:\.\d+)+(?:[ \t]+|[ \t]*\r?\n[ \t]*)[A-Z][^\n.;]{{2,72}}|"
+    rf"[A-Z](?:\.\d+)*(?:[ \t]+|[ \t]*\r?\n[ \t]*)[A-Z]{{2,}}[A-Z0-9 ,:/'()-]{{2,70}}|"
     rf"[A-Z]\.?[ \t]+(?!(?:[A-Z]\.|et\s+al\b|(?:{_NON_APPENDIX_NOUNS})\b))"
-    rf"[A-Z][a-z]+(?:[ \t]+[A-Za-z0-9:/()-]+){{0,8}}|"
+    rf"[A-Z][a-z]+(?:[ \t]+[A-Za-z0-9:/'()-]+){{0,8}}|"
     rf"附录[^\n]{{0,60}})\s*$"
 )
 EMPIRICAL_APPENDIX_RE = re.compile(
@@ -173,6 +173,23 @@ def _is_table_row(line: str) -> bool:
     return numeric >= 3 and numeric / len(tokens) >= 0.35
 
 
+def is_heading_line(line: str) -> bool:
+    return bool(HEADING.fullmatch(line) or APPENDIX_HEADING.fullmatch(line))
+
+
+def last_heading_before(text: str) -> str | None:
+    raw_lines = [ln.strip() for ln in text.splitlines() if ln.strip() and not PDF_NOISE_LINE.fullmatch(ln)]
+    for idx in range(len(raw_lines) - 1, -1, -1):
+        cur = raw_lines[idx]
+        if idx > 0 and re.fullmatch(r"(?:\d+(?:\.\d+)*|[A-Z](?:\.\d+)*)\.?", raw_lines[idx - 1]):
+            combined = f"{raw_lines[idx - 1]} {cur}"
+            if is_heading_line(combined):
+                return combined.strip("# ").strip()
+        if is_heading_line(cur):
+            return cur.strip("# ").strip()
+    return None
+
+
 def clean_pdf_text(text: str) -> str:
     if not text:
         return ""
@@ -184,6 +201,24 @@ def clean_pdf_text(text: str) -> str:
         # Strip ICLR left-margin 3-digit line numbers merged onto content lines.
         cleaned_line = re.sub(r"^[ \t]*\d{3}[ \t]+(?=[A-Za-z(\[\"“])", "", raw_line).strip()
         lines.append(cleaned_line)
+    # Rejoin ICLR two-line numbered/lettered headings (e.g. "3\nPRELIMINARIES" or "A.1.2\nRESULTS")
+    # only when the combined line is recognized by the shared heading matcher.
+    merged_lines: list[str] = []
+    idx = 0
+    while idx < len(lines):
+        cur = lines[idx]
+        if (
+            idx + 1 < len(lines)
+            and re.fullmatch(r"(?:\d+(?:\.\d+)*|[A-Z](?:\.\d+)*)\.?", cur)
+            and lines[idx + 1]
+            and is_heading_line(f"{cur} {lines[idx + 1]}")
+        ):
+            merged_lines.append(f"{cur} {lines[idx + 1]}")
+            idx += 2
+            continue
+        merged_lines.append(cur)
+        idx += 1
+    lines = merged_lines
     blocks: list[str] = []
     buf: list[str] = []
 
@@ -200,8 +235,7 @@ def clean_pdf_text(text: str) -> str:
             flush()
             continue
         if (
-            HEADING.fullmatch(line)
-            or APPENDIX_HEADING.fullmatch(line)
+            is_heading_line(line)
             or TABLE_CAPTION_LINE.match(line)
             or STRUCTURED_LINE.match(line)
             or _is_table_row(line)
@@ -717,7 +751,8 @@ def extract_claims(paper: str, review: str, focus: DisputeType, client: Structur
          "matched_passages": [c.quote[:600] for c in local.claims[:12]]},
         Extraction,
         lambda: local,
-        thinking="disabled",
+        thinking="enabled",
+        reasoning_effort="low",
     )
     if not result.used_model:
         return result

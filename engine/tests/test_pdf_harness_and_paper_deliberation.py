@@ -781,6 +781,121 @@ def test_codex_deliberation_isolation_mixed_basis_and_page1_self_exclusion():
         for aid in eids
     )
 
+    # 4) Two-line ICLR numbered/appendix headings ("2\nRELATED WORK", "3\nPRELIMINARIES", "A.1.2\nRESULTS")
+    #    keep section boundaries consistent across passages() and locate(), explicit section references reserve
+    #    slots even with zero lexical overlap, and generic wording ("The method loses robustness under fog")
+    #    never boosts METHODS over decisive RESULTS evidence.
+    iclr_two_line_doc = (
+        "[Page 2]\n"
+        "2\n"
+        "RELATED WORK\n"
+        "Kim et al. (2023) highlighted negative transfer caveats in heterogeneous regimes.\n"
+        "3\n"
+        "PRELIMINARIES\n"
+        + ("\n".join(f"Client {i} trains pretrained model weights vs randomly initialized model." for i in range(15)))
+        + "\nA.1.2\nRESULTS\n"
+        "Fog reduces robustness significantly across urban night benchmarks.\n"
+    )
+    loc_prelim = locate(
+        EvidenceAnchor(
+            anchor_id="AP1",
+            source_type="target_paper",
+            title="Two-Line",
+            venue_or_source="投稿材料",
+            quote="Client 0 trains pretrained model weights vs randomly initialized model.",
+        ),
+        SourceText(iclr_two_line_doc, iclr_two_line_doc),
+    )
+    assert loc_prelim is not None and loc_prelim.section == "3 PRELIMINARIES"
+    loc_app = locate(
+        EvidenceAnchor(
+            anchor_id="AP2",
+            source_type="target_paper",
+            title="Two-Line",
+            venue_or_source="投稿材料",
+            quote="Fog reduces robustness significantly across urban night benchmarks.",
+        ),
+        SourceText(iclr_two_line_doc, iclr_two_line_doc),
+    )
+    assert loc_app is not None and loc_app.section == "A.1.2 RESULTS"
+
+    sec_claim = DisputedClaim(
+        source="reviewer_claim",
+        dispute_type="missing_baseline",
+        quote="As mentioned in the Related Work section, using a pretrained model is not always superior to a randomly initialized model.",
+    )
+    sec_book = EvidenceBook()
+    sec_eids = submission_evidence(sec_claim, iclr_two_line_doc, "Two-Line Heading Paper", sec_book)
+    sec_amap = {a.anchor_id: a for a in sec_book.anchors}
+    assert any("Kim et al. (2023) highlighted negative transfer caveats" in sec_amap[aid].quote for aid in sec_eids)
+
+    fog_doc = (
+        "3\nMETHODS\n"
+        + ("\n".join(f"Our method architecture module {i} processes camera features under rainy weather." for i in range(14)))
+        + "\n4\nRESULTS\n"
+        "Fog reduces robustness significantly.\n"
+    )
+    fog_claim = DisputedClaim(
+        source="reviewer_claim",
+        dispute_type="missing_baseline",
+        quote="The method loses robustness under fog.",
+    )
+    fog_book = EvidenceBook()
+    fog_eids = submission_evidence(fog_claim, fog_doc, "Fog Paper", fog_book)
+    fog_amap = {a.anchor_id: a for a in fog_book.anchors}
+    assert any("Fog reduces robustness significantly." in fog_amap[aid].quote for aid in fog_eids)
+
+    # 5) Binding partially_supported rule with opposing counterevidence never erases verified opposing anchors.
+    opp_comp = CandidatePaperComparison(
+        paper_id="arxiv:2411.00001",
+        title="Post-Cutoff Baseline",
+        authors_display="Author et al.",
+        published_date="2024-11-10",
+        is_prior_to_cutoff=False,
+        overall_comparability="incomparable",
+        original_rank=2,
+        fairness_reranked_rank=2,
+        semantic_task_score=0.2,
+        dimensions=[ComparabilityDimension(dimension="publication_window", label="发表窗口", status="incomparable", summary="post-cutoff")],
+    )
+    opp_anchor = EvidenceAnchor(
+        anchor_id="A4",
+        source_type="external_literature",
+        title="Post-Cutoff Baseline",
+        venue_or_source="arXiv",
+        quote="Published after cutoff.",
+        char_span=(0, 23),
+    )
+    amap_with_opp = {**amap, "A4": opp_anchor}
+    bound_verdict = ClaimVerdict(
+        claim_id="C4",
+        source="reviewer_claim",
+        dispute_type="missing_baseline",
+        original_statement="Compare with IP-Adapter and Post-Cutoff Baseline.",
+        verdict="partially_supported",
+        confidence=0.73,
+        reasoning="template",
+        recommendation="template",
+        supporting_anchor_ids=["A3"],
+        opposing_anchor_ids=["A4"],
+    )
+    bound_sources = ClaimSources(
+        primary=["A1"],
+        literature={"A3": ext_comp, "A4": opp_comp},
+        targets=["IP-Adapter", "Post-Cutoff Baseline"],
+        rule_decision="partially_supported",
+    )
+    erasing_opinion = Assessment(
+        claim_id="C4",
+        verdict="supported",
+        confidence=0.88,
+        findings=[Finding(clause="Compare with IP-Adapter", basis="external_work", stance="supporting", anchor_ids=["A3"])],
+        reasoning="A3 显示可比。",
+        recommendation="补做实验。",
+    )
+    assert apply_assessment(erasing_opinion, bound_verdict, bound_sources, amap_with_opp) is not None
+    assert bound_verdict.opposing_anchor_ids == ["A4"]
+
 
 
 
