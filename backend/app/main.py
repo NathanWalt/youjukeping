@@ -69,6 +69,7 @@ def create_app(
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-Audit-Mode"],
     )
 
     @app.exception_handler(HTTPException)

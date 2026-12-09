@@ -206,3 +206,37 @@ test("demo cleanup is local, scoped to known sessions and safely repeatable", as
   await assert.rejects(api.purgeSession("unknown"), /未找到/);
   await assert.rejects(createApiClient({ mode: "mock" }).purgeSession(sessionId), /未找到/);
 });
+
+test("fast audits require a confirmed request-scoped mode without altering the shared payload", async () => {
+  const payload = buildAuditRequest(draftFromCase(demoCases[0]));
+  const before = structuredClone(payload);
+  let delivered = 0;
+  const api = createApiClient({ mode: "real", fetchImpl: async (_url, init) => {
+    assert.equal((init!.headers as Record<string, string>)["X-Audit-Mode"], "fast");
+    assert.deepEqual(JSON.parse(init!.body as string), before);
+    return new Response(`event: result\ndata: ${JSON.stringify(demoResults[0])}\n\n`, { headers: { "Content-Type": "text/event-stream", "X-Audit-Mode": "fast" } });
+  } });
+  await api.streamAudit(payload, noop, () => delivered++, error => assert.fail(error.message), undefined, "fast");
+  assert.equal(delivered, 1);
+  assert.deepEqual(payload, before);
+  for (const replyMode of [null, "standard"]) {
+    let message = "";
+    const headers: Record<string, string> = { "Content-Type": "text/event-stream" };
+    if (replyMode) headers["X-Audit-Mode"] = replyMode;
+    const unconfirmed = createApiClient({ mode: "real", fetchImpl: async () => new Response("", { headers }) });
+    await unconfirmed.streamAudit(payload, noop, () => assert.fail("Unconfirmed fast mode must not deliver a result"), error => { message = error.message; }, undefined, "fast");
+    assert.match(message, /后端未确认快速核查模式/);
+  }
+});
+
+test("standard audits do not force a thinking override and fast demo mode uses no network", async () => {
+  const api = createApiClient({ mode: "real", fetchImpl: async (_url, init) => {
+    assert.equal((init!.headers as Record<string, string>)["X-Audit-Mode"], undefined);
+    return new Response(`event: result\ndata: ${JSON.stringify(demoResults[0])}\n\n`, { headers: { "Content-Type": "text/event-stream" } });
+  } });
+  await api.streamAudit({}, noop, noop, error => assert.fail(error.message));
+  const demo = createApiClient({ mode: "mock", mockStepDelayMs: 0, fetchImpl: async () => assert.fail("Demo mode must not call a model") });
+  let delivered = 0;
+  await demo.streamAudit({ case_id: demoCases[0].case_id }, noop, () => delivered++, error => assert.fail(error.message), undefined, "fast");
+  assert.equal(delivered, 1);
+});

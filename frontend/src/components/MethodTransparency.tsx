@@ -3,6 +3,7 @@
 import { ArrowLeft, BookOpenCheck, CircleHelp, ExternalLink, ShieldCheck } from "lucide-react";
 import type { AuditResult, EthicsConfig, PresetCaseSummary } from "../lib/contracts";
 import type { AuditDraft } from "../lib/auditInput";
+import type { AuditExecutionMode } from "../lib/api";
 import type { PurgeNotice } from "../lib/ethics";
 import { reviewStatusLabels } from "../lib/humanReview";
 import { safeSourceUrl } from "../lib/evidence";
@@ -16,6 +17,7 @@ interface Props {
   config: EthicsConfig | null;
   mode: "real" | "mock";
   phase: Phase;
+  executionMode?: AuditExecutionMode | null;
   notice: PurgeNotice | null;
   onBack: () => void;
 }
@@ -43,7 +45,7 @@ function sourceLink(value: string | null | undefined): string | null {
   return url.protocol === "https:" && url.hostname === "openreview.net" ? safe : null;
 }
 
-export default function MethodTransparency({ result, draft, caseInfo, config, mode, phase, notice, onBack }: Props) {
+export default function MethodTransparency({ result, draft, caseInfo, config, mode, phase, executionMode, notice, onBack }: Props) {
   const demo = mode === "mock";
   const report = result?.ethics_report;
   const origin = demo ? "离线演示 · 未运行模型" : !result ? "等待本次核查结果"
@@ -69,7 +71,7 @@ export default function MethodTransparency({ result, draft, caseInfo, config, mo
 
     <section className="transparency-section" aria-labelledby="current-audit-title"><div className="transparency-heading"><h3 id="current-audit-title">本次核查记录</h3><span className="subtle-tag">{origin}</span></div>
       {!result ? <div className="transparency-empty" role="status"><p>{stateMessage}</p><p>这里只展示本页当前核查；切换材料、切换模式或刷新页面后，不会把历史记录自动显示为当前结果。</p><button type="button" className="button secondary small" onClick={onBack}>{phase === "running" ? "查看运行进度" : "前往工作台"}</button></div> : <>
-        <dl className="transparency-record"><div><dt>核查论文</dt><dd>{result.paper_title}</dd></div><div><dt>报告模型名</dt><dd className="transparency-model">{result.model_name}</dd></div><div><dt>引擎报告耗时</dt><dd>{elapsed(result.elapsed_ms)}</dd></div><div><dt>记录时间（北京时间）</dt><dd><time dateTime={result.created_at}>{recordedAt(result.created_at)}</time></dd></div><div><dt>运行状态</dt><dd>{result.status === "blocked_by_ethics" ? "伦理护栏已阻断" : result.status === "abstained" ? "证据不足，已弃答" : "已返回核查结果"}</dd></div><div><dt>人工复核</dt><dd>{reviewStatusLabels[result.human_review_status]}</dd></div></dl>
+        <dl className="transparency-record"><div><dt>核查论文</dt><dd>{result.paper_title}</dd></div><div><dt>报告模型名</dt><dd className="transparency-model">{result.model_name}</dd></div><div><dt>本次请求模式</dt><dd>{executionMode === "fast" ? "快速核查 · 请求关闭思考" : executionMode === "standard" ? "标准核查 · 按服务配置" : "未记录"}</dd></div><div><dt>引擎报告耗时</dt><dd>{elapsed(result.elapsed_ms)}</dd></div><div><dt>记录时间（北京时间）</dt><dd><time dateTime={result.created_at}>{recordedAt(result.created_at)}</time></dd></div><div><dt>运行状态</dt><dd>{result.status === "blocked_by_ethics" ? "伦理护栏已阻断" : result.status === "abstained" ? "证据不足，已弃答" : "已返回核查结果"}</dd></div><div><dt>人工复核</dt><dd>{reviewStatusLabels[result.human_review_status]}</dd></div></dl>
         <ul className="transparency-counts" aria-label="本次报告数量"><li><strong>{result.verdicts.length}</strong><span>项判断</span></li><li><strong>{result.evidence_anchors.length}</strong><span>个返回证据位置</span></li><li><strong>{report!.explainability_verified_anchors}</strong><span>个引擎报告已定位锚点</span></li></ul>
         <div className="transparency-verdicts" aria-label="本次判断分布">{Object.entries(verdictLabels).map(([key, value]) => <span key={key} data-tone={value.tone}>{value.label}<strong>{result.verdicts.filter(verdict => verdict.verdict === key).length}</strong></span>)}</div>
         <p className="field-hint">以上为本次报告的数量与状态。锚点可定位不等于引文支持结论；置信度和判断数量也不是准确率。</p>
@@ -101,6 +103,6 @@ export default function MethodTransparency({ result, draft, caseInfo, config, mo
       </div>}
     </section>
 
-    <section className="transparency-boundaries" aria-labelledby="transparency-boundaries-title"><h3 id="transparency-boundaries-title"><CircleHelp size={19} aria-hidden="true" />使用边界</h3><ul><li>系统提供辅助核查与回复建议，不作学术不端认定，也不替代作者、审稿人或领域专家的判断。</li><li>外部检索可能遗漏材料；模型也可能误判。案例展示只说明该次运行，不能推导总体准确率、召回率或节时比例。</li><li>真实模式会将核查所需文本发送至配置的模型服务。上传前请确认材料处理权限，避免提交未经授权的未公开信息。</li><li>运行参数和 token 用量未随当前结果返回；本页不将默认配置或估算值展示为本次实测数据。</li></ul>{report?.assistant_disclaimer && <p>{report.assistant_disclaimer}</p>}</section>
+    <section className="transparency-boundaries" aria-labelledby="transparency-boundaries-title"><h3 id="transparency-boundaries-title"><CircleHelp size={19} aria-hidden="true" />使用边界</h3><ul><li>系统提供辅助核查与回复建议，不作学术不端认定，也不替代作者、审稿人或领域专家的判断。</li><li>外部检索可能遗漏材料；模型也可能误判。案例展示只说明该次运行，不能推导总体准确率、召回率或节时比例。</li><li>真实模式会将核查所需文本发送至配置的模型服务。上传前请确认材料处理权限，避免提交未经授权的未公开信息。</li><li>请求模式记录本页提交的选择；实际运行参数和 token 用量未随结果返回，本页不将默认配置或估算值展示为本次实测数据。</li></ul>{report?.assistant_disclaimer && <p>{report.assistant_disclaimer}</p>}</section>
   </section>;
 }
