@@ -36,7 +36,7 @@ class BackendConfig:
     cases_dir: Path = ROOT / "data" / "cases"
     eval_summary_path: Path = ROOT / "evaluation" / "results" / "benchmark_summary.json"
     cors_origins: tuple[str, ...] = DEFAULT_CORS_ORIGINS
-    max_upload_bytes: int = 25 * 1024 * 1024
+    max_upload_bytes: int = 50 * 1024 * 1024
     env_file: Path = ROOT / ".env"
 
     @classmethod
@@ -52,9 +52,9 @@ class BackendConfig:
 
         raw_max_bytes = (env.get("BACKEND_MAX_UPLOAD_BYTES") or "").strip()
         try:
-            max_upload_bytes = max(1024, int(raw_max_bytes)) if raw_max_bytes else 25 * 1024 * 1024
+            max_upload_bytes = max(1024, int(raw_max_bytes)) if raw_max_bytes else 50 * 1024 * 1024
         except ValueError:
-            max_upload_bytes = 25 * 1024 * 1024
+            max_upload_bytes = 50 * 1024 * 1024
 
         raw_origins = (env.get("BACKEND_CORS_ORIGINS") or "").strip()
         if raw_origins:

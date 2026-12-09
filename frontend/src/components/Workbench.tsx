@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpenCheck, CircleHelp, FileSearch, FlaskConical, LoaderCircle, LockKeyhole, Network, Play, ShieldCheck, Square, Unplug, X } from "lucide-react";
-import { configuredMode, createApiClient, type ApiMode, type HealthResponse } from "../lib/api";
+import { configuredMode, createApiClient, type ApiMode, type AuditExecutionMode, type HealthResponse } from "../lib/api";
 import type { AuditResult, EthicsConfig, EvidenceAnchor, PresetCaseSummary } from "../lib/contracts";
 import { buildAuditRequest, draftFromCase, editDraft, emptyDraft, validateDraft, type DraftFields, type InputSource } from "../lib/auditInput";
 import AuditInputPanel from "./AuditInputPanel";
@@ -12,7 +12,8 @@ import AuditEvidencePanel from "./AuditEvidencePanel";
 import { closeProgress, initialProgress, recordProgress } from "../lib/auditProgress";
 import type { SourceTexts } from "../lib/evidence";
 import EthicsGuardrailLab from "./EthicsGuardrailLab";
-import BenchmarkDashboard from "./BenchmarkDashboard";
+import MethodTransparency from "./MethodTransparency";
+import UsageHelp from "./UsageHelp";
 import { rememberSession, sessionAffectsCurrent, type ManagedSession, type PurgeNotice } from "../lib/ethics";
 
 type Connection = "loading" | "ready" | "unavailable";
@@ -21,7 +22,9 @@ const disputeLabels = { comprehensive: "综合核查", missing_baseline: "仅查
 export default function Workbench() {
   const [mode, setMode] = useState<ApiMode>(configuredMode);
   const api = useMemo(() => createApiClient({ mode }), [mode]);
-  const [view, setView] = useState<"workbench" | "benchmark">("workbench");
+  const [executionMode, setExecutionMode] = useState<AuditExecutionMode>("standard");
+  const [auditExecutionMode, setAuditExecutionMode] = useState<AuditExecutionMode | null>(null);
+  const [view, setView] = useState<"workbench" | "transparency">("workbench");
   const [connection, setConnection] = useState<Connection>("loading");
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [cases, setCases] = useState<PresetCaseSummary[]>([]);
@@ -54,7 +57,7 @@ export default function Workbench() {
   function clearResult() {
     setStages(initialProgress()); setTiming({ startedAt: null, finishedAt: null });
     setMaterials(null); setSelection(null); setResult(null); setCancelled(false); setError(null);
-    setAuditConfig(null); setSourceSessionId(null); setPurgeNotice(null);
+    setAuditConfig(null); setAuditExecutionMode(null); setSourceSessionId(null); setPurgeNotice(null);
   }
 
   useEffect(() => {
@@ -63,7 +66,7 @@ export default function Workbench() {
     setConnection("loading"); setHealth(null); setCases([]); setDraft(emptyDraft()); setPending(null);
     setInputError(null); setError(null); setStages(initialProgress()); setTiming({ startedAt: null, finishedAt: null });
     setMaterials(null); setSelection(null); setResult(null); setCancelled(false);
-    setAuditConfig(null); setSourceSessionId(null); setPurgeNotice(null);
+    setAuditConfig(null); setAuditExecutionMode(null); setSourceSessionId(null); setPurgeNotice(null);
     setSessions(previous => previous.filter(session => session.mode === "real"));
     async function load() {
       try {
@@ -165,6 +168,7 @@ export default function Workbench() {
     auditController.current = controller;
     const request = buildAuditRequest(draft);
     setBusy(true); clearResult();
+    setAuditExecutionMode(executionMode);
     setAuditConfig(request.ethics_config ? { ...request.ethics_config } : null);
     setSourceSessionId(request.session_id ?? null);
     setMaterials({ paperTitle: request.paper_title || "目标论文", paperText: request.paper_text || "", reviewText: request.review_text || "" });
@@ -189,6 +193,7 @@ export default function Workbench() {
         }
       },
       controller.signal,
+      executionMode,
     );
     if (auditController.current === controller) { setBusy(false); auditController.current = null; }
   }
@@ -238,17 +243,17 @@ export default function Workbench() {
         </a>
         <nav aria-label="主要导航" className="navigation">
           <button className={view === "workbench" ? "nav-button active" : "nav-button"} aria-current={view === "workbench" ? "page" : undefined} disabled={reviewBusy} onClick={() => setView("workbench")}><FileSearch size={18} aria-hidden="true" />核查工作台</button>
-          <button className={view === "benchmark" ? "nav-button active" : "nav-button"} aria-current={view === "benchmark" ? "page" : undefined} disabled={reviewBusy} onClick={() => setView("benchmark")}><FlaskConical size={18} aria-hidden="true" />AC 评测与透明度</button>
+          <button className={view === "transparency" ? "nav-button active" : "nav-button"} aria-current={view === "transparency" ? "page" : undefined} disabled={reviewBusy} onClick={() => setView("transparency")}><FlaskConical size={18} aria-hidden="true" />方法与透明度</button>
         </nav>
-        <span className={`connection-badge ${mode === "mock" ? "demo" : connection}`} role="status">
+        <div className="header-tools"><span className={`connection-badge ${mode === "mock" ? "demo" : connection}`} role="status">
           {connection === "loading" && mode === "real" ? <LoaderCircle size={15} className="spin" aria-hidden="true" /> : mode === "mock" ? <FlaskConical size={15} aria-hidden="true" /> : connection === "ready" ? <Network size={15} aria-hidden="true" /> : <Unplug size={15} aria-hidden="true" />}{stateLabel}
-        </span>
+        </span><UsageHelp /></div>
       </header>
 
       <div className="disclaimer"><ShieldCheck size={17} aria-hidden="true" /><span>辅助核查，审慎判断。系统提供证据与分析，关键结论请结合原文人工复核。</span></div>
       <main id="main" className="main">
         <section className="page-intro">
-          <div><span className="eyebrow">EVIDENCE BEFORE JUDGMENT</span><h1>{view === "workbench" ? <>让每一次科研评议，<br className="mobile-break" />都有据可查。</> : "让效果可衡量，让条件可核验。"}</h1><p>{view === "workbench" ? "从论文主张与审稿争议出发，核对时间、比较条件与原文依据。" : "公开评测方法、数据来源与指标定义，审慎理解系统的能力边界。"}</p></div>
+          <div><span className="eyebrow">EVIDENCE BEFORE JUDGMENT</span><h1>{view === "workbench" ? <>让每一次科研评议，<br className="mobile-break" />都有据可查。</> : "让核查有迹可循，让判断有据可查。"}</h1><p>{view === "workbench" ? "从论文主张与审稿争议出发，核对时间、比较条件与原文依据。" : "了解核查流程、材料来源和本次运行记录，逐项确认伦理措施与使用边界。"}</p></div>
           <div className="intro-label"><LockKeyhole size={18} aria-hidden="true" /><span>证据可溯源<br /><strong>判断有边界</strong></span></div>
         </section>
 
@@ -271,7 +276,7 @@ export default function Workbench() {
             />
 
             <aside className="side-column">
-              <section className="panel run-panel" aria-labelledby="run-title"><span className="panel-icon"><FileSearch size={23} aria-hidden="true" /></span><span className="eyebrow">AUDIT PREVIEW</span><h2 id="run-title">先看证据，再形成判断</h2><p className="panel-description">核查将依次完成材料解析、主张提取、文献检索、条件比对、伦理审查与评议生成。</p><dl className="run-settings"><div><dt>核查模式</dt><dd>{disputeLabels[draft.disputeType]}</dd></div><div><dt>投稿截止日</dt><dd>{draft.cutoffDate || "待选择"}</dd></div><div><dt>伦理护栏</dt><dd>{enabledGuards}/6 已开启</dd></div></dl>{issues.length > 0 && <p className="field-hint">{issues[0]}</p>}{mode === "mock" && <p className="field-hint">当前仅回放流程，材料编辑与开关不会触发真实模型或护栏。</p>}<div className="run-controls"><button className="button primary" disabled={issues.length > 0 || busy || reviewBusy || pending !== null || purgingId !== null || connection !== "ready"} onClick={() => void runPreview()}>{busy ? <LoaderCircle size={18} className="spin" aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}{mode === "mock" ? "预览示例流程" : "开始核查"}</button>{busy && <button className="button secondary" onClick={cancelPreview}><Square size={15} aria-hidden="true" />取消</button>}</div>
+              <section className="panel run-panel" aria-labelledby="run-title"><span className="panel-icon"><FileSearch size={23} aria-hidden="true" /></span><span className="eyebrow">AUDIT PREVIEW</span><h2 id="run-title">先看证据，再形成判断</h2><p className="panel-description">核查将依次完成材料解析、主张提取、文献检索、条件比对、伦理审查与评议生成。</p><dl className="run-settings"><div><dt>核查模式</dt><dd>{disputeLabels[draft.disputeType]}</dd></div><div><dt>投稿截止日</dt><dd>{draft.cutoffDate || "待选择"}</dd></div><div><dt>伦理护栏</dt><dd>{enabledGuards}/6 已开启</dd></div></dl>{issues.length > 0 && <p className="field-hint">{issues[0]}</p>}{mode === "mock" && <p className="field-hint">当前仅回放流程，材料编辑与开关不会触发真实模型或护栏。</p>}<div className="execution-mode-field"><label htmlFor="execution-mode">核查速度</label><select id="execution-mode" value={executionMode} disabled={busy || reviewBusy || pending !== null || purgingId !== null} onChange={event => { setExecutionMode(event.target.value as AuditExecutionMode); clearResult(); }}><option value="standard">标准核查</option><option value="fast">快速核查</option></select><p className="field-hint">{mode === "mock" ? "仅预览所选模式，离线演示不会调用模型。" : executionMode === "fast" ? "关闭模型思考，仍执行文献检索、证据核验与伦理护栏。" : "按服务端当前思考配置执行核查。"}</p></div><div className="run-controls"><button className="button primary" disabled={issues.length > 0 || busy || reviewBusy || pending !== null || purgingId !== null || connection !== "ready"} onClick={() => void runPreview()}>{busy ? <LoaderCircle size={18} className="spin" aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}{mode === "mock" ? "预览示例流程" : executionMode === "fast" ? "开始快速核查" : "开始核查"}</button>{busy && <button className="button secondary" onClick={cancelPreview}><Square size={15} aria-hidden="true" />取消</button>}</div>
                 {result && <div className="result-summary"><span className="result-label">{mode === "mock" ? "示例回放完成" : "已收到核查结果"}</span><p>{result.verdicts.length} 条争议 · {result.evidence_anchors.length} 个证据位置</p><a className="button secondary small" href="#evidence-workspace">查看原文与证据</a></div>}
 
               </section>
@@ -286,7 +291,7 @@ export default function Workbench() {
             <AuditEvidencePanel key={`${mode}:${result.audit_id}`} review={{ api, disabled: purgingId !== null || busy || pending !== null, onBusyChange: setReviewBusy, onStatusChange: updateReviewStatus }} result={result} selectedId={selection?.anchor.anchor_id} onSelect={selectAnchor} demo={mode === "mock"} />
           </div>}
           <div className="scope-note"><CircleHelp size={17} aria-hidden="true" /><p>上传或编辑材料后，请核对截止日期与核查范围；核查结论仍需结合原文人工确认。</p></div>
-        </> : <BenchmarkDashboard key={mode} api={api} />}
+        </> : <MethodTransparency key={mode} result={result} draft={draft} caseInfo={cases.find(item => item.case_id === draft.presetId)} config={auditConfig} mode={mode} phase={phase} executionMode={auditExecutionMode} notice={purgeNotice} onBack={() => setView("workbench")} />}
       </main>
       <footer className="footer"><span>有据可评 · YouJuKePing</span><span>查文献 · 对条件 · 定位原文 · 审慎评议</span><span>核查工作台 / 0.8</span></footer>
     </div>

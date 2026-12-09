@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from contracts.schemas import CandidatePaperComparison
 
-from .claim_extractor import passages, table_blocks, unique
+from .claim_extractor import _is_tabular_data_line, passages, table_blocks, unique
 from .ethics.evidence_locator import resolve_verbatim_span
 from .ethics.neutrality_guard import neutralize
 from .retriever import words
@@ -90,6 +90,25 @@ def _is_self_quote(claim_quote: str, candidate_text: str) -> bool:
     )
 
 
+def _independent_table_parts(claim_quote: str, table: str) -> list[str]:
+    """Keep verbatim data slices when a table caption repeats the disputed claim."""
+    if not _is_self_quote(claim_quote, table):
+        return [table]
+    pending, independent = [table], []
+    while pending:
+        part = pending.pop(0)
+        span = resolve_verbatim_span(claim_quote, part)
+        if span is not None:
+            # Split instead of joining across an omission, preserving exact source offsets.
+            pending[0:0] = [part[:span[0]], part[span[1]:]]
+        elif (
+            not _is_self_quote(claim_quote, part)
+            and sum(_is_tabular_data_line(line) for line in part.splitlines()) >= 2
+        ):
+            independent.append(part.strip())
+    return independent
+
+
 _EXPLICIT_SECTION_REF_RE = re.compile(
     r"(?:(?:\bin|\bfrom|\bearlier in|\bsee|\bunder)\s+(?:the\s+)?"
     r"(related\s+works?|introduction|preliminar(?:y|ies)|method(?:s|ology)?|experiments?|results?|"
@@ -133,7 +152,12 @@ def submission_evidence(claim, paper, title, book):
         seen_texts.add(text)
         raw_items.append((text, section or ""))
 
-    tables = [tb for tb in table_blocks(paper) if not (is_paper and _is_self_quote(claim.quote, tb))]
+    table_parts = {
+        tb: _independent_table_parts(claim.quote, tb) if is_paper else [tb]
+        for tb in table_blocks(paper)
+    }
+    # Rank with the full caption's context, then expose only independent verbatim slices.
+    tables = [tb for tb, parts in table_parts.items() if parts]
     all_term_sets = [passage_terms(text) & query for text, _ in raw_items] + [passage_terms(tb) & query for tb in tables]
     total_docs = max(1, len(all_term_sets))
     frequency = {term: sum(term in ts for ts in all_term_sets) for term in query}
@@ -190,7 +214,7 @@ def submission_evidence(claim, paper, title, book):
         prose_texts = [filtered_raw[i][0] for i in chosen_indices]
     else:
         prose_texts = [text for text, _ in filtered_raw]
-    combined = [*selected_tables, *prose_texts]
+    combined = [part for tb in selected_tables for part in table_parts[tb]] + prose_texts
     clipped_items = [
         text.rstrip() if len(text) <= 2120 else (text[:2120].rsplit(" ", 1)[0].rstrip() or text[:2120])
         for text in combined

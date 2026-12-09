@@ -6,10 +6,10 @@ import asyncio
 import json
 import logging
 import threading
-from typing import AsyncIterator
+from typing import AsyncIterator, Literal
 
 import anyio
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from contracts.schemas import AuditRequest, AuditResult, SSEProgressEvent
@@ -47,7 +47,11 @@ async def _lookup_known_session_owner(app_state: object, session_id: str | None)
 
 
 @router.post("/run", response_model=AuditResult)
-async def run_audit_sync(payload: AuditRequest, request: Request) -> AuditResult:
+async def run_audit_sync(
+    payload: AuditRequest,
+    request: Request,
+    audit_mode: Literal["standard", "fast"] = Header(default="standard", alias="X-Audit-Mode"),
+) -> AuditResult:
     orchestrator: AuditOrchestrator = request.app.state.orchestrator
     owner_hash = get_request_owner_hash(request)
     known_owner = await _lookup_known_session_owner(request.app.state, payload.session_id)
@@ -60,7 +64,11 @@ async def run_audit_sync(payload: AuditRequest, request: Request) -> AuditResult
                 known_session_owner=known_owner,
             )
         )
-        result = await anyio.to_thread.run_sync(lambda: orchestrator.execute_plan(plan))
+        result = await anyio.to_thread.run_sync(
+            lambda: orchestrator.execute_plan(
+                plan, thinking_mode="disabled" if audit_mode == "fast" else None
+            )
+        )
     except AuditInputError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
@@ -71,7 +79,11 @@ async def run_audit_sync(payload: AuditRequest, request: Request) -> AuditResult
 
 
 @router.post("/stream")
-async def stream_audit(payload: AuditRequest, request: Request) -> StreamingResponse:
+async def stream_audit(
+    payload: AuditRequest,
+    request: Request,
+    audit_mode: Literal["standard", "fast"] = Header(default="standard", alias="X-Audit-Mode"),
+) -> StreamingResponse:
     orchestrator: AuditOrchestrator = request.app.state.orchestrator
     owner_hash = get_request_owner_hash(request)
     known_owner = await _lookup_known_session_owner(request.app.state, payload.session_id)
@@ -111,7 +123,10 @@ async def stream_audit(payload: AuditRequest, request: Request) -> StreamingResp
             try:
                 if disconnected.is_set():
                     return
-                result = orchestrator.execute_plan(plan, on_progress=on_progress)
+                result = orchestrator.execute_plan(
+                    plan, on_progress=on_progress,
+                    thinking_mode="disabled" if audit_mode == "fast" else None,
+                )
                 if disconnected.is_set():
                     return
                 _persist_if_configured(app_state, result, owner_hash)
@@ -172,5 +187,6 @@ async def stream_audit(payload: AuditRequest, request: Request) -> StreamingResp
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
+            "X-Audit-Mode": audit_mode,
         },
     )
