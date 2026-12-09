@@ -51,6 +51,12 @@ PYTHONPATH=. .venv/bin/pytest backend/tests -q
 ```
 
 
+## PDF 上传限制
+
+前端与后端默认均允许单份最大 50 MB（50 × 1024 × 1024 字节）的 PDF，解析仍限制为最多 200 页。超过大小上限时，请压缩 PDF，或提取正文后粘贴到前端正文框。
+
+后端可通过 `BACKEND_MAX_UPLOAD_BYTES` 覆盖文件字节上限，修改后需重启服务；前端上限固定为 50 MB。请求体限制会额外预留 256 KB 用于 multipart 包装与表单字段。
+
 ## 请求级快速核查
 
 `POST /api/v1/audit/run` 和 `POST /api/v1/audit/stream` 支持可选请求头 `X-Audit-Mode`，取值为 `standard`（默认）或 `fast`。非法值在执行前返回 422。

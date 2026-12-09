@@ -91,10 +91,10 @@ export function buildAuditRequest(draft: AuditDraft): AuditRequest {
   };
 }
 
-export const MAX_PDF_BYTES = 20 * 1024 * 1024;
+export const MAX_PDF_BYTES = 50 * 1024 * 1024;
 export async function validatePdf(file: File): Promise<void> {
   if (!/\.pdf$/i.test(file.name) || (file.type && !["application/pdf", "application/octet-stream"].includes(file.type))) throw new Error("请选择 PDF 文件（.pdf）。");
   if (!file.size) throw new Error("PDF 文件为空，请重新选择。");
-  if (file.size > MAX_PDF_BYTES) throw new Error("PDF 不能超过 20 MB。");
+  if (file.size > MAX_PDF_BYTES) throw new Error("PDF 不能超过 50 MB，请压缩 PDF，或提取正文后粘贴到下方正文框。");
   if (!(await file.slice(0, 5).text()).startsWith("%PDF-")) throw new Error("文件内容不是有效的 PDF，请重新选择。");
 }
