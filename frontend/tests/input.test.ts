@@ -68,9 +68,15 @@ test("empty materials, missing citation comments and invalid calendar dates bloc
 test("PDF checks reject invalid types, empty content, oversized files and bad signatures", async () => {
   await assert.rejects(validatePdf(new File(["%PDF-1.7"], "paper.txt", { type: "text/plain" })), /PDF 文件/);
   await assert.rejects(validatePdf(new File([], "paper.pdf")), /文件为空/);
-  await assert.rejects(validatePdf(new File([new Uint8Array(MAX_PDF_BYTES + 1)], "paper.pdf")), /20 MB/);
+  await assert.rejects(validatePdf(new File([new Uint8Array(MAX_PDF_BYTES + 1)], "paper.pdf")), /50 MB.*压缩 PDF.*提取正文.*粘贴/);
   await assert.rejects(validatePdf(new File(["hello"], "paper.pdf")), /不是有效的 PDF/);
   await validatePdf(new File(["%PDF-1.7"], "PAPER.PDF"));
+});
+
+test("PDF uploads accept files up to and including 50 MB", async () => {
+  assert.equal(MAX_PDF_BYTES, 50 * 1024 * 1024);
+  const header = "%PDF-1.7\n";
+  await validatePdf(new File([header, new Uint8Array(MAX_PDF_BYTES - header.length)], "paper.pdf", { type: "application/pdf" }));
 });
 
 test("edited and custom offline inputs never reuse unrelated evidence anchors", () => {

@@ -58,7 +58,7 @@ export default function AuditInputPanel(props: AuditInputPanelProps) {
         onDragOver={event => { event.preventDefault(); if (!locked) setDragging(true); }}
         onDragLeave={() => setDragging(false)}
         onDrop={event => { event.preventDefault(); setDragging(false); acceptFiles(event.dataTransfer.files); }}>
-        <FileUp size={27} aria-hidden="true" /><strong>拖入论文 PDF，或选择文件</strong><span>单份 PDF，最大 20 MB；也可直接粘贴下方正文。</span>
+        <FileUp size={27} aria-hidden="true" /><strong>拖入论文 PDF，或选择文件</strong><span>单份 PDF，最大 50 MB；超过上限请压缩 PDF，或提取正文后粘贴到下方正文框。</span>
         <input ref={fileInput} tabIndex={-1} type="file" accept=".pdf,application/pdf" disabled={locked} aria-label="选择论文 PDF" className="visually-hidden" onChange={event => { acceptFiles(event.target.files); event.target.value = ""; }} />
         <button type="button" className="button secondary small" disabled={locked} onClick={() => fileInput.current?.click()}>选择 PDF</button>
       </div>

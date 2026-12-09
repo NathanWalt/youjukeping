@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import fitz
+import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.config import BackendConfig
@@ -87,3 +88,16 @@ def test_upload_enforces_size_limit_and_purge_blocks_invalid_session_id(
 
     bad_purge = client.delete("/api/v1/sessions/.hidden_bad/purge")
     assert bad_purge.status_code == 400
+
+
+@pytest.mark.parametrize("configured_limit", [None, "", "invalid", "52428800", "2048"])
+def test_upload_limit_defaults_to_50_mb_and_allows_environment_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured_limit: str | None
+) -> None:
+    monkeypatch.delenv("BACKEND_MAX_UPLOAD_BYTES", raising=False)
+    if configured_limit is not None:
+        monkeypatch.setenv("BACKEND_MAX_UPLOAD_BYTES", configured_limit)
+    config = BackendConfig.from_env(tmp_path / "missing.env")
+    expected = 2048 if configured_limit == "2048" else 50 * 1024 * 1024
+    assert config.max_upload_bytes == expected
+    assert BackendConfig().max_upload_bytes == 50 * 1024 * 1024

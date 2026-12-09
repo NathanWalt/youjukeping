@@ -132,7 +132,7 @@ npm start
 
 1. 进入“上传 / 粘贴”，先填入审稿意见，再选择或拖入一份 PDF。Network 应出现 `POST /api/v1/sessions/upload`，Form Data 为 `file` 和 `review_text`。
 2. 成功后显示文件名、页数、标题与提取的正文。**仅当返回 `metadata_stripped: true`** 才显示绿色清理确认；`false` 显示未确认提示。此界面反映后端状态，不证明后端物理清理实现正确。
-3. 依次尝试非 PDF、空 PDF、伪装扩展名的文件和超过 20 MB 的文件，应显示错误且不上传。PDF 结构是否合法仍由后端解析器最终判断。
+3. 依次尝试非 PDF、空 PDF、伪装扩展名的文件和超过 50 MB 的文件，应显示错误且不上传。超过上限时可压缩 PDF，或提取正文后粘贴到正文框。PDF 结构是否合法仍由后端解析器最终判断。
 4. 慢速网络下取消上传，应停止请求且保留操作前材料。上传失败不应覆盖已填写内容。
 5. 点击开始核查，在 `POST /api/v1/audit/stream` 的 Payload 核对 `paper_text`、`review_text`、`dispute_type`、`submission_cutoff_date`、六个 `ethics_config` 布尔值。上传材料还应包含 `session_id`。
 6. 未编辑的预置案例可携带 `case_id`；修改标题/正文/评审后不再携带该字段，避免后端重载覆盖当前文本。任何请求都不应包含 `ac_reference_note`。
