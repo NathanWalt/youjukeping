@@ -99,7 +99,7 @@ test("a failed cleanup preserves current input; success clears its source sessio
     assert.ok(confirmReview);
     assert.equal(button("开始核查").disabled, true);
     assert.equal(button("离线演示预览").disabled, true);
-    assert.equal(button("AC 评测与透明度").disabled, true);
+    assert.equal(button("方法与透明度").disabled, true);
     assert.equal((container.querySelector('[data-session-id="upload-session"] button') as HTMLButtonElement).disabled, true);
     await act(async () => { confirmReview!(); });
     await waitFor(() => !!container.querySelector(".review-success"));

@@ -12,7 +12,7 @@ import AuditEvidencePanel from "./AuditEvidencePanel";
 import { closeProgress, initialProgress, recordProgress } from "../lib/auditProgress";
 import type { SourceTexts } from "../lib/evidence";
 import EthicsGuardrailLab from "./EthicsGuardrailLab";
-import BenchmarkDashboard from "./BenchmarkDashboard";
+import MethodTransparency from "./MethodTransparency";
 import { rememberSession, sessionAffectsCurrent, type ManagedSession, type PurgeNotice } from "../lib/ethics";
 
 type Connection = "loading" | "ready" | "unavailable";
@@ -21,7 +21,7 @@ const disputeLabels = { comprehensive: "综合核查", missing_baseline: "仅查
 export default function Workbench() {
   const [mode, setMode] = useState<ApiMode>(configuredMode);
   const api = useMemo(() => createApiClient({ mode }), [mode]);
-  const [view, setView] = useState<"workbench" | "benchmark">("workbench");
+  const [view, setView] = useState<"workbench" | "transparency">("workbench");
   const [connection, setConnection] = useState<Connection>("loading");
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [cases, setCases] = useState<PresetCaseSummary[]>([]);
@@ -238,7 +238,7 @@ export default function Workbench() {
         </a>
         <nav aria-label="主要导航" className="navigation">
           <button className={view === "workbench" ? "nav-button active" : "nav-button"} aria-current={view === "workbench" ? "page" : undefined} disabled={reviewBusy} onClick={() => setView("workbench")}><FileSearch size={18} aria-hidden="true" />核查工作台</button>
-          <button className={view === "benchmark" ? "nav-button active" : "nav-button"} aria-current={view === "benchmark" ? "page" : undefined} disabled={reviewBusy} onClick={() => setView("benchmark")}><FlaskConical size={18} aria-hidden="true" />AC 评测与透明度</button>
+          <button className={view === "transparency" ? "nav-button active" : "nav-button"} aria-current={view === "transparency" ? "page" : undefined} disabled={reviewBusy} onClick={() => setView("transparency")}><FlaskConical size={18} aria-hidden="true" />方法与透明度</button>
         </nav>
         <span className={`connection-badge ${mode === "mock" ? "demo" : connection}`} role="status">
           {connection === "loading" && mode === "real" ? <LoaderCircle size={15} className="spin" aria-hidden="true" /> : mode === "mock" ? <FlaskConical size={15} aria-hidden="true" /> : connection === "ready" ? <Network size={15} aria-hidden="true" /> : <Unplug size={15} aria-hidden="true" />}{stateLabel}
@@ -248,7 +248,7 @@ export default function Workbench() {
       <div className="disclaimer"><ShieldCheck size={17} aria-hidden="true" /><span>辅助核查，审慎判断。系统提供证据与分析，关键结论请结合原文人工复核。</span></div>
       <main id="main" className="main">
         <section className="page-intro">
-          <div><span className="eyebrow">EVIDENCE BEFORE JUDGMENT</span><h1>{view === "workbench" ? <>让每一次科研评议，<br className="mobile-break" />都有据可查。</> : "让效果可衡量，让条件可核验。"}</h1><p>{view === "workbench" ? "从论文主张与审稿争议出发，核对时间、比较条件与原文依据。" : "公开评测方法、数据来源与指标定义，审慎理解系统的能力边界。"}</p></div>
+          <div><span className="eyebrow">EVIDENCE BEFORE JUDGMENT</span><h1>{view === "workbench" ? <>让每一次科研评议，<br className="mobile-break" />都有据可查。</> : "让核查有迹可循，让判断有据可查。"}</h1><p>{view === "workbench" ? "从论文主张与审稿争议出发，核对时间、比较条件与原文依据。" : "了解核查流程、材料来源和本次运行记录，逐项确认伦理措施与使用边界。"}</p></div>
           <div className="intro-label"><LockKeyhole size={18} aria-hidden="true" /><span>证据可溯源<br /><strong>判断有边界</strong></span></div>
         </section>
 
@@ -286,7 +286,7 @@ export default function Workbench() {
             <AuditEvidencePanel key={`${mode}:${result.audit_id}`} review={{ api, disabled: purgingId !== null || busy || pending !== null, onBusyChange: setReviewBusy, onStatusChange: updateReviewStatus }} result={result} selectedId={selection?.anchor.anchor_id} onSelect={selectAnchor} demo={mode === "mock"} />
           </div>}
           <div className="scope-note"><CircleHelp size={17} aria-hidden="true" /><p>上传或编辑材料后，请核对截止日期与核查范围；核查结论仍需结合原文人工确认。</p></div>
-        </> : <BenchmarkDashboard key={mode} api={api} />}
+        </> : <MethodTransparency key={mode} result={result} draft={draft} caseInfo={cases.find(item => item.case_id === draft.presetId)} config={auditConfig} mode={mode} phase={phase} notice={purgeNotice} onBack={() => setView("workbench")} />}
       </main>
       <footer className="footer"><span>有据可评 · YouJuKePing</span><span>查文献 · 对条件 · 定位原文 · 审慎评议</span><span>核查工作台 / 0.8</span></footer>
     </div>
