@@ -69,6 +69,48 @@ test("request timeout is distinguished from caller cancellation", async () => {
   } finally { clearTimeout(keepAlive); }
 });
 
+test("SSE heartbeat comments extend stream idle deadline while stalled streams time out", async () => {
+  const encoder = new TextEncoder();
+  let delivered = 0;
+  const activeApi = createApiClient({
+    mode: "real",
+    streamTimeoutMs: 25,
+    fetchImpl: async () => {
+      const stream = new ReadableStream<Uint8Array>({
+        async start(ctrl) {
+          for (let i = 0; i < 4; i++) {
+            await new Promise(r => setTimeout(r, 12));
+            ctrl.enqueue(encoder.encode(": keepalive\n\n"));
+          }
+          ctrl.enqueue(encoder.encode(`event: result\ndata: ${JSON.stringify(demoResults[0])}\n\n`));
+          ctrl.close();
+        },
+      });
+      return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
+    },
+  });
+  await activeApi.streamAudit({}, noop, () => delivered++, err => assert.fail(err.message));
+  assert.equal(delivered, 1);
+
+  let timedOutName = "";
+  const stalledApi = createApiClient({
+    mode: "real",
+    streamTimeoutMs: 15,
+    fetchImpl: async (_url, init) => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(ctrl) {
+          init?.signal?.addEventListener("abort", () => {
+            try { ctrl.error(init.signal?.reason); } catch { /* stream closed */ }
+          }, { once: true });
+        },
+      });
+      return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
+    },
+  });
+  await stalledApi.streamAudit({}, noop, () => assert.fail("unexpected result"), err => { timedOutName = err.name; });
+  assert.equal(timedOutName, "TimeoutError");
+});
+
 test("offline client replays six stages without network or fixture mutation", async () => {
   const api = createApiClient({ mode: "mock", mockStepDelayMs: 0, fetchImpl: async () => { throw new Error("mock accessed network"); } });
   const complete: string[] = [];

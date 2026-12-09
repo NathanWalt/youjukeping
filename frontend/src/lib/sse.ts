@@ -14,6 +14,7 @@ export async function consumeAuditStream(
   response: Response,
   callbacks: StreamCallbacks,
   signal?: AbortSignal,
+  onChunkActivity?: () => void,
 ): Promise<AuditResult> {
   if (!response.body) throw new AuditStreamError("核查响应没有可读取的数据流。");
   if (!response.headers.get("content-type")?.includes("text/event-stream")) {
@@ -91,6 +92,7 @@ export async function consumeAuditStream(
       signal?.throwIfAborted();
       const { value, done } = await reader.read();
       signal?.throwIfAborted();
+      if (!done && value && value.byteLength > 0) onChunkActivity?.();
       pending += done ? decoder.decode() : decoder.decode(value, { stream: true });
       drain(done);
       if (done) {

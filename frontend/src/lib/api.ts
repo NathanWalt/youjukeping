@@ -172,14 +172,28 @@ export function createApiClient(options: ClientOptions = {}) {
           onResult(structuredClone(result));
           return;
         }
-        const timeout = AbortSignal.timeout(options.streamTimeoutMs ?? 600000);
-        const activeSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-        const response = await transport(baseUrl + "/audit/stream", {
-          method: "POST", credentials: "include", headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-          body: JSON.stringify(payload), signal: activeSignal,
-        });
-        if (!response.ok) throw new ApiError(`核查请求失败（HTTP ${response.status}）。`, response.status);
-        await consumeAuditStream(response, { onProgress, onResult }, activeSignal);
+        const idleTimeoutMs = options.streamTimeoutMs ?? 120000;
+        const idleController = new AbortController();
+        let idleTimer: ReturnType<typeof setTimeout> | undefined;
+        const resetIdleTimer = () => {
+          if (idleTimer !== undefined) clearTimeout(idleTimer);
+          idleTimer = setTimeout(() => {
+            idleController.abort(new DOMException("核查流长时间无响应，连接已超时。", "TimeoutError"));
+          }, idleTimeoutMs);
+        };
+        resetIdleTimer();
+        const activeSignal = signal ? AbortSignal.any([signal, idleController.signal]) : idleController.signal;
+        try {
+          const response = await transport(baseUrl + "/audit/stream", {
+            method: "POST", credentials: "include", headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+            body: JSON.stringify(payload), signal: activeSignal,
+          });
+          if (!response.ok) throw new ApiError(`核查请求失败（HTTP ${response.status}）。`, response.status);
+          resetIdleTimer();
+          await consumeAuditStream(response, { onProgress, onResult }, activeSignal, resetIdleTimer);
+        } finally {
+          if (idleTimer !== undefined) clearTimeout(idleTimer);
+        }
       } catch (error) {
         if (signal?.aborted) return; // User cancellation is not a service failure.
         onError(error instanceof Error ? error : new ApiError("核查执行失败。"));
