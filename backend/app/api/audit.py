@@ -141,6 +141,7 @@ async def stream_audit(payload: AuditRequest, request: Request) -> StreamingResp
         )
 
         try:
+            idle_ticks = 0
             while True:
                 try:
                     item = await asyncio.wait_for(queue.get(), timeout=0.15)
@@ -148,7 +149,12 @@ async def stream_audit(payload: AuditRequest, request: Request) -> StreamingResp
                     if await request.is_disconnected():
                         disconnected.set()
                         break
+                    idle_ticks += 1
+                    if idle_ticks >= 100:
+                        idle_ticks = 0
+                        yield ": keepalive\n\n"
                     continue
+                idle_ticks = 0
                 if item is None:
                     break
                 if await request.is_disconnected():

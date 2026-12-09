@@ -68,7 +68,7 @@ def create_dev_proxy_app(
             async for chunk in request.stream():
                 yield chunk
 
-        client = httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=10.0), follow_redirects=False)
+        client = httpx.AsyncClient(timeout=httpx.Timeout(600.0, connect=10.0), follow_redirects=False)
         try:
             upstream_req = client.build_request(
                 method=request.method,
