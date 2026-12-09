@@ -13,6 +13,7 @@ import { closeProgress, initialProgress, recordProgress } from "../lib/auditProg
 import type { SourceTexts } from "../lib/evidence";
 import EthicsGuardrailLab from "./EthicsGuardrailLab";
 import MethodTransparency from "./MethodTransparency";
+import UsageHelp from "./UsageHelp";
 import { rememberSession, sessionAffectsCurrent, type ManagedSession, type PurgeNotice } from "../lib/ethics";
 
 type Connection = "loading" | "ready" | "unavailable";
@@ -244,9 +245,9 @@ export default function Workbench() {
           <button className={view === "workbench" ? "nav-button active" : "nav-button"} aria-current={view === "workbench" ? "page" : undefined} disabled={reviewBusy} onClick={() => setView("workbench")}><FileSearch size={18} aria-hidden="true" />核查工作台</button>
           <button className={view === "transparency" ? "nav-button active" : "nav-button"} aria-current={view === "transparency" ? "page" : undefined} disabled={reviewBusy} onClick={() => setView("transparency")}><FlaskConical size={18} aria-hidden="true" />方法与透明度</button>
         </nav>
-        <span className={`connection-badge ${mode === "mock" ? "demo" : connection}`} role="status">
+        <div className="header-tools"><span className={`connection-badge ${mode === "mock" ? "demo" : connection}`} role="status">
           {connection === "loading" && mode === "real" ? <LoaderCircle size={15} className="spin" aria-hidden="true" /> : mode === "mock" ? <FlaskConical size={15} aria-hidden="true" /> : connection === "ready" ? <Network size={15} aria-hidden="true" /> : <Unplug size={15} aria-hidden="true" />}{stateLabel}
-        </span>
+        </span><UsageHelp /></div>
       </header>
 
       <div className="disclaimer"><ShieldCheck size={17} aria-hidden="true" /><span>辅助核查，审慎判断。系统提供证据与分析，关键结论请结合原文人工复核。</span></div>

@@ -480,3 +480,34 @@ h3 { font-size: 16px; font-weight: 600; }
 .execution-mode-field select { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 7px; background: white; color: var(--ink); font: inherit; }
 .execution-mode-field select:disabled { opacity: .6; }
 .execution-mode-field select:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
+
+/* A native dialog keeps the usage guide separate from current audit state. */
+.header-tools { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.header-tools .connection-badge { margin: 0; }
+.usage-help-button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; border: 1px solid var(--line); background: white; color: var(--muted); font-size: 14px; border-radius: 6px; white-space: nowrap; }
+.usage-help-button:hover { color: var(--teal); background: #f0fdfa; border-color: #b9ded4; }
+.usage-help-dialog { margin: auto; width: min(780px, calc(100vw - 36px)); max-height: min(860px, calc(100dvh - 40px)); padding: 0; border: 1px solid var(--line); border-radius: 14px; color: var(--ink); background: white; box-shadow: 0 24px 90px #0f172a33; overflow-y: auto; overscroll-behavior: contain; }
+.usage-help-dialog::backdrop { background: #0f172a80; }
+body:has(.usage-help-dialog[open]) { overflow: hidden; }
+.usage-help-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; padding: 23px 26px 19px; border-bottom: 1px solid var(--line); background: white; position: sticky; top: 0; z-index: 1; }
+.usage-help-header h2 { margin-top: 4px; }
+.usage-help-header p { font-size: 14px; color: var(--muted); margin-top: 7px; }
+.usage-help-close { display: flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 8px; border: 0; border-radius: 6px; color: var(--muted); background: #f1f5f9; }
+.usage-help-body { padding: 20px 26px; }
+.usage-help-answer { border-left: 3px solid var(--teal); background: #f0fdfa; color: #28554e; padding: 12px 14px; font-size: 14px; }
+.usage-help-scenarios { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
+.usage-help-scenarios section { padding: 17px; border: 1px solid var(--line); border-radius: 9px; min-width: 0; }
+.usage-help-scenarios h3 { font-size: 16px; color: var(--teal); }
+.usage-help-scenarios dl { margin: 12px 0 0; }
+.usage-help-scenarios dl>div { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 8px; margin-top: 9px; font-size: 14px; }
+.usage-help-scenarios dt { color: var(--muted); }
+.usage-help-scenarios dd { margin: 0; }
+.usage-help-scenarios p { font-size: 13px; color: var(--muted); margin-top: 12px; }
+.usage-help-common { padding-top: 18px; margin-top: 18px; border-top: 1px solid var(--line); }
+.usage-help-common h3 { font-size: 15px; }
+.usage-help-common p { font-size: 14px; color: var(--muted); margin-top: 8px; }
+.usage-help-footer { display: flex; align-items: center; justify-content: space-between; gap: 15px; padding: 15px 26px; border-top: 1px solid var(--line); background: #f8fafc; }
+.usage-help-footer>span { font-size: 13px; color: var(--muted); }
+@media (max-width: 760px) { .header-tools { margin-left: auto; margin-bottom: 10px; gap: 8px; } }
+@media (max-width: 600px) { .usage-help-scenarios { grid-template-columns: minmax(0, 1fr); } .usage-help-header, .usage-help-body { padding: 18px; } .usage-help-footer { padding: 14px 18px; } }
+@media (max-width: 480px) { .usage-help-button .help-label { display: none; } .usage-help-button { padding: 8px; } }
