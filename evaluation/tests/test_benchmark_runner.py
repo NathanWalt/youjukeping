@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -235,7 +236,30 @@ def test_cli_writes_contract_valid_json_and_explicit_bad_path_fails(dataset, tmp
     details = json.loads((tmp_path / "benchmark_details.json").read_text())
     assert summary.conditions.evaluated_disputes_count == 6
     assert len(summary.methods) == 2 and details["failed_calls"] == 0
+    assert details["dataset"]["path"] == "evaluation/fixtures/sample_eval_subset.json"
+    assert all(not Path(key).is_absolute() for key in details["source_archives_sha256"])
     assert "没有运行 LLM" in summary.limitations_note
+    custom_ds = tmp_path / "custom_eval.json"
+    seed_payload = json.loads(SEED_DATASET.read_text())
+    cases_list = seed_payload if isinstance(seed_payload, list) else seed_payload["cases"]
+    custom_ds.write_text(json.dumps({
+        "dataset_source": f"file://{tmp_path}/private_dir/custom_eval.json",
+        "source_archive": str(tmp_path / "private_dir" / "raw_archive.jsonl"),
+        "cases": cases_list,
+    }))
+    _, custom_meta = load_dataset(custom_ds)
+    assert custom_meta["path"] == "custom_eval.json"
+    assert custom_meta["dataset_source"] == "custom_eval.json"
+    assert custom_meta["source_archive"] == "raw_archive.jsonl"
+    mixed_ds = tmp_path / "mixed_eval.json"
+    mixed_ds.write_text(json.dumps({
+        "dataset_source": "https://example.org/data.json /var/tmp/中文 目录/secret eval.json",
+        "source_archive": "mirror from C:\\DevBox\\Private Dir\\raw_dump.jsonl",
+        "cases": cases_list,
+    }, ensure_ascii=False))
+    _, mixed_meta = load_dataset(mixed_ds)
+    assert mixed_meta["dataset_source"] == "https://example.org/data.json secret eval.json"
+    assert mixed_meta["source_archive"] == "mirror from raw_dump.jsonl"
     assert all(item.ac_agreement_rate == 1 / 5 for item in summary.methods)
     monkeypatch.setattr("sys.argv", ["benchmark", "--dataset", str(tmp_path / "missing.json"), "--output-dir", str(tmp_path / "missing-output")])
     assert main() == 1

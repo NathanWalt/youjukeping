@@ -44,4 +44,4 @@ request = AuditRequest(
 )
 ```
 
-`data/cases/case_*.json` 是另外三个符合 `PresetCaseDetail` 的教学演示。前两个根据公开研究问题构造典型争议，第三个在演示文字中添加隐藏评分指令。案例页面已标注改写，外部候选文献及其公开日期均可回到首版原文核对。这三个演示未计入上述 30 条评测样本。
+`data/cases/case_*.json` 是另外三个符合 `PresetCaseDetail` 契约的 ICLR 2025 OpenReview 真实公开完整全文争议案例（*DreamDistribution* 过度声称与遗漏基线、*Lotus* 引用与先驱方法争议、*FedCOF* 审稿人失实方法论指控），均附有公开论坛链接并遵循 OpenReview `CC BY 4.0` 署名规范（详见根目录 [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md)），外部候选文献及其公开日期均可回到 `arXiv v1` 首版原文核对。这三个演示案例未计入上述 30 条评测样本。

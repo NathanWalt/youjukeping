@@ -16,8 +16,13 @@ def test_golden_cases_match_contract():
     ]
     assert {x.scenario_tag for x in cases} == {"missing_baseline", "citation_dispute"}
     assert all((OUTPUT.parent / f"{c.case_id}.json").is_file() for c in cases)
+    expected_forums = {
+        "https://openreview.net/forum?id=oQoQ4u6MQC",
+        "https://openreview.net/forum?id=stK7iOPH9Q",
+        "https://openreview.net/forum?id=7NtAIghBsE",
+    }
+    assert {c.openreview_url for c in cases} == expected_forums
     for c in cases:
-        assert c.openreview_url and c.openreview_url.startswith("https://openreview.net/forum?id=")
         assert c.ac_reference_note is None
         assert "[Official Review" not in c.review_excerpt
         assert len(c.paper_excerpt) >= 50000 and "[Page 1]" in c.paper_excerpt and "[Page 17]" in c.paper_excerpt

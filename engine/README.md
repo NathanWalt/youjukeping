@@ -40,13 +40,13 @@ LLM_MODEL=deepseek-v4-pro
 | --- | --- |
 | `ENGINE_OFFLINE=1` | 仅运行本地规则、文献种子和已有查询缓存。缺少密钥和常规 pytest 运行自动使用此模式。 |
 | `ENGINE_TIMEOUT_SECONDS` / `ENGINE_RETRIES` | 学术检索网络超时与模型重试次数，默认 15 秒和 1 次。 |
-| `LLM_THINKING_MODE` | 显式选择 `enabled` / `disabled`；未显式覆盖时，各阶段按任务特性默认采用结构化直出以保障交互级响应延迟。 |
-| `LLM_MAX_TOKENS` | 单次模型输出预算，包含思考过程与最终 JSON，默认 24576。 |
+| `LLM_THINKING_MODE` | 显式选择 `enabled` / `disabled`；未显式覆盖时采用分级思考策略（Stage 2 `low`、Stage 4 `disabled`、Stage 6 `medium` 且异常重试自动降档为 `low`），兼顾核查质量与响应耗时。 |
+| `LLM_MAX_TOKENS` | 单次模型输出预算，包含思考过程与最终 JSON；DeepSeek 端点默认 32768（其他 OpenAI 兼容端点默认 16384）。 |
 | `LLM_TIMEOUT_SECONDS` | 单次模型请求超时，默认 240 秒；独立于学术检索超时。 |
 | `ENGINE_CACHE_DIR` | 公开文献的查询缓存，默认 `~/.cache/youjukeping`。每条查询使用摘要作为文件名，并原子写入公开元数据。 |
 | `S2_API_KEY` | Semantic Scholar 可选检索密钥。arXiv Atom API 与 OpenAlex Works API（限定计算机科学概念并重建倒排摘要）无需密钥即可并行联检。 |
 
-`cache/literature_cache.json` 收录四篇公开文献。实验摘录链接到 arXiv 首版的对应章节或表格。预置引用量取自 2026-12-08 的 OpenAlex 记录，每篇保留来源链接。引用量用来演示默认排序的流行度偏差。截稿前可得性的依据是最早可核实的公开日期。在线检索遇到某个来源限流时，同一次核查会继续使用其他来源和缓存。
+`cache/literature_cache.json` 收录 16 篇公开学术文献的 `arXiv v1` 首版快照。实验摘录链接到 arXiv 首版的对应章节或表格。预置引用量取自 2026-12-08 的 OpenAlex 记录，每篇保留来源链接。引用量用来演示默认排序的流行度偏差。截稿前可得性的依据是最早可核实的公开日期。在线检索遇到某个来源限流时，同一次核查会继续使用其他来源和缓存。
 
 ## 六阶段与伦理开关
 

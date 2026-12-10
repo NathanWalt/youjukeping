@@ -21,13 +21,23 @@ pnpm-debug.log*
 
 # Environment & Secrets
 .env
-.env.local
-.env.*.local
+.env.*
+.env_*
+.envrc
+!/.env.example
+!/frontend/.env.example
 
-# Runtime & Temporary Sandboxes (Privacy Lifecycle)
+# Runtime & Temporary Sandboxes (Privacy Lifecycle & Local Manuscripts)
 backend/.runtime/
 backend/data/*.db
 backend/data/*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite*
+*.[pP][dD][fF]
+*.bundle
 tmp/
 *.tmp
 

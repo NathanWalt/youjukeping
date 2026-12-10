@@ -33,6 +33,8 @@
 ```text
 youjukeping/
 ├── AGENTS.md                 # 全局架构边界与工程协作规范
+├── LICENSE                   # 项目源代码 MIT 开源许可证
+├── THIRD_PARTY_NOTICES.md    # 第三方公开学术论文/评审数据（CC BY 4.0 / arXiv）版权与署名声明
 ├── Makefile                  # 常用开发、测试、评测与契约校验命令
 ├── .env.example              # 环境变量配置模板
 ├── contracts/                # 跨层冻结数据契约 (Pydantic + TypeScript + JSON Schema + REST/SSE 路由规范)
@@ -103,3 +105,10 @@ PYTHONPATH=. .venv/bin/pytest backend/tests -q
 # 运行 ICLR 2025 AC 参考判断一致率对比评测（Vanilla LLM vs 完整有据可评 Agent）
 PYTHONPATH=. .venv/bin/python evaluation/run_ac_benchmark.py
 ```
+
+---
+
+## 开源许可与第三方学术数据声明 (License & Third-Party Data)
+
+- **软件源代码与工程文档**：基于 [MIT License](./LICENSE) 开源发布。
+- **内置公开学术案例与评测数据**：`data/cases/`、`data_pipeline/seeds/` 与 `engine/cache/` 中收录的 ICLR 2025 OpenReview 公开投稿论文、官方审稿意见、AC Meta-review（遵循 OpenReview [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可）及 arXiv 公开文献元数据/短摘录，著作权归原作者所有；完整署名与许可说明见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。

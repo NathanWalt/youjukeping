@@ -4,9 +4,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from datetime import date
 from pathlib import Path
 from typing import Literal
+from urllib.parse import unquote, urlparse
 
 from pydantic import BaseModel, Field, model_validator
 from contracts.schemas import AuditRequest, VerdictLabel
@@ -90,6 +92,71 @@ def adapt_public_sample(row: dict) -> dict:
     }
 
 
+_WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
+_EMBEDDED_FILE_URI_RE = re.compile(r"file://[^\s\"'<>]+", re.IGNORECASE)
+_EMBEDDED_WIN_PATH_RE = re.compile(
+    r"(?<![A-Za-z0-9_])[A-Za-z]:(?:[\\/][^\s/\\\"'<>|:*?]+(?:[ \t][^\s/\\\"'<>|:*?]+)*)+"
+)
+_EMBEDDED_TILDE_PATH_RE = re.compile(r"(?:(?<=^)|(?<=[\s\"'(=\[]))~[\\/][^\s\"'<>]+")
+_EMBEDDED_UNIX_PATH_RE = re.compile(
+    r"(?:(?<=^)|(?<=[\s\"'(=\[]))/(?!/)(?:[^\s/\\\"'<>]+(?:[ \t][^\s/\\\"'<>]+)*/)+([^\s/\\\"'<>]+(?:[ \t][^\s/\\\"'<>]+)*)"
+)
+
+
+def _portable_path(path: Path, cache_root: Path | None = None) -> str:
+    """Format dataset and cache paths without leaking developer home/workspace directories."""
+    resolved = path.resolve()
+    try:
+        return resolved.relative_to(ROOT.resolve()).as_posix()
+    except ValueError:
+        pass
+    if cache_root is not None:
+        try:
+            return f"$ENGINE_CACHE_DIR/{resolved.relative_to(cache_root.resolve()).as_posix()}"
+        except ValueError:
+            pass
+    return resolved.name
+
+
+def _scrub_file_uri(uri: str) -> str:
+    parsed = urlparse(uri)
+    raw_path = unquote(parsed.path or "")
+    if _WINDOWS_DRIVE_RE.match(raw_path.lstrip("/")):
+        return raw_path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1] or "local_file"
+    return _portable_path(Path(raw_path)) if raw_path else "local_file"
+
+
+def _sanitize_provenance_text(value: str | None) -> str | None:
+    """Scrub local filesystem paths and file:// URIs from dataset metadata fields."""
+    if value is None or not isinstance(value, str):
+        return None
+    stripped = value.strip()
+    if not stripped:
+        return stripped
+    parsed = urlparse(stripped)
+    if parsed.scheme in {"http", "https"} and not any(ch.isspace() for ch in stripped):
+        return stripped
+    if parsed.scheme == "file" and not any(ch.isspace() for ch in stripped):
+        return _scrub_file_uri(stripped)
+    if _WINDOWS_DRIVE_RE.match(stripped):
+        return stripped.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1] or "local_file"
+    if stripped.startswith(("~/", "~\\")):
+        return Path(stripped.replace("\\", "/")).name or "local_file"
+    if stripped.startswith("/"):
+        return _portable_path(Path(stripped))
+    cleaned = _EMBEDDED_FILE_URI_RE.sub(lambda m: _scrub_file_uri(m.group(0)), stripped)
+    cleaned = _EMBEDDED_WIN_PATH_RE.sub(
+        lambda m: m.group(0).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1],
+        cleaned,
+    )
+    cleaned = _EMBEDDED_TILDE_PATH_RE.sub(
+        lambda m: Path(m.group(0).replace("\\", "/")).name,
+        cleaned,
+    )
+    cleaned = _EMBEDDED_UNIX_PATH_RE.sub(lambda m: _portable_path(Path(m.group(0))), cleaned)
+    return cleaned
+
+
 def public_source_archive() -> tuple[dict[str, list[str]], dict[str, str]]:
     """Independently read public retrieval text, never use returned model anchors as sources."""
     seed = ROOT / "engine/cache/literature_cache.json"
@@ -118,7 +185,7 @@ def public_source_archive() -> tuple[dict[str, list[str]], dict[str, str]]:
                         texts[url].append(source)
                     valid = True
             if valid:
-                hashes[str(path)] = hashlib.sha256(raw).hexdigest()
+                hashes[_portable_path(path, cache)] = hashlib.sha256(raw).hexdigest()
         except (OSError, ValueError, TypeError, AttributeError):
             continue
     return texts, hashes
@@ -136,10 +203,12 @@ def load_dataset(path: Path | None = None) -> tuple[list[EvalCase], dict]:
     cases = [EvalCase.model_validate(row) for row in rows]
     if not cases or len({case.case_id for case in cases}) != len(cases):
         raise ValueError("dataset must contain nonempty cases with unique case_id values")
+    raw_source = data.get("dataset_source", str(selected.name)) if isinstance(data, dict) else selected.name
+    raw_archive = data.get("source_archive") if isinstance(data, dict) else None
     metadata = {
-        "path": str(selected.resolve()), "sha256": hashlib.sha256(raw).hexdigest(),
-        "dataset_source": data.get("dataset_source", str(selected.name)) if isinstance(data, dict) else selected.name,
-        "source_archive": data.get("source_archive") if isinstance(data, dict) else None,
+        "path": _portable_path(selected), "sha256": hashlib.sha256(raw).hexdigest(),
+        "dataset_source": _sanitize_provenance_text(str(raw_source)) or selected.name,
+        "source_archive": _sanitize_provenance_text(raw_archive) if isinstance(raw_archive, str) else None,
         "fallback_seeds": selected.resolve() == SEED_DATASET.resolve(),
     }
     return cases, metadata
